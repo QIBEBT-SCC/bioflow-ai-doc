@@ -1,15 +1,15 @@
 ---
 title: CLI 参考
-description: 用于部署和运维 BioFlowAI 的管理命令
+description: 部署、启动与维护 BioFlow AI 的常用命令行工具
 ---
 
-BioFlowAI 提供了由 `uv` 管理的 `bioflow-ai` CLI 入口。所有命令均遵循以下模式：
+BioFlow AI 提供由 `uv` 管理的 `bioflow-ai` 命令行工具。请在**部署目录**下执行所有命令：
 
 ```bash
 uv run bioflow-ai <command> [options]
 ```
 
-在任意命令或子分组后追加 `--help`，即可在终端中打印其用法：
+在任意命令或子命令后加上 `--help` 可查看详细用法：
 
 ```bash
 uv run bioflow-ai --help
@@ -18,7 +18,7 @@ uv run bioflow-ai init rebuild-index --help
 ```
 
 <Callout type="info">
-  本页介绍常规部署与管理命令。开发过程中使用的 `dev` 和 `eval` 子分组请参阅[开发者 CLI](/docs/cli-dev)。
+  本页涵盖日常部署与运维命令。面向贡献者和维护者的 `dev` 与 `eval` 子命令请参阅 <DynamicLink href="/[lang]/docs/cli/cli-dev">开发者 CLI</DynamicLink>。
 </Callout>
 
 ---
@@ -29,33 +29,39 @@ uv run bioflow-ai init rebuild-index --help
 uv run bioflow-ai auto-init
 ```
 
-新部署的推荐入口。该向导可以生成或保留 `config.toml`、同步测试数据、生成并启动 Compose 服务、初始化数据库与向量索引，以及配置 AI Provider、模型和系统角色。
+新部署推荐使用的统一入口。向导会依次完成 `config.toml` 配置与端口检查、部署资源释放（`presets/skills/`、`presets/sql/`）、Compose 容器启动、数据库建表、Embedding 与对话模型配置，以及系统预置数据与可选测试数据的初始化。
 
-它会等待 PostgreSQL、RustFS 和 Milvus 就绪，但不会启动常驻的 API 服务、工作流 Worker 或智能体 Worker。每项 TUI 提示、可填写内容、端口处理和重新运行行为见[自动初始化](/docs/configuration/initialization)。
-
----
-
-## `api` — 启动 API 服务器
-
-```bash
-uv run bioflow-ai api
-```
-
-使用 Uvicorn 启动 FastAPI 应用。服务器监听 `config.toml` 中 `[network]` 定义的主机与端口，默认值为 `0.0.0.0:8000`。
-
-请在独立终端中保持该进程运行，或使用进程管理器（systemd、supervisord 等）进行管理。
+向导会等待 PostgreSQL、RustFS 和 Milvus 就绪，但不会常驻运行后端进程。详细流程和重复运行说明请参阅 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
 
 ---
 
-## `worker` — 启动 Celery 工作节点
+## `api` — 启动 API 服务
 
 ```bash
-uv run bioflow-ai worker
+uv run bioflow-ai api [OPTIONS]
 ```
 
-启动 Celery 工作节点，用于获取并执行工作流任务。工作节点会连接到 `config.toml` 中 `[celery]` 配置的 RabbitMQ（broker）和 Redis（backend）。
+使用 Uvicorn 启动 FastAPI 应用（同时内置工作流 Dispatcher）。服务默认监听 `config.toml` 中 `[network]` 配置的地址和端口（默认 `0.0.0.0:8000`）。
 
-API 服务器和工作节点必须同时运行，工作流执行才能正常工作。
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--log` | `false` | 开启请求体日志中间件，用于调试请求内容 |
+
+请在独立终端中保持运行，或在生产环境中交由 `systemd`、`supervisord` 等进程管理器托管。
+
+---
+
+## `execution-worker` — 启动统一执行 Worker
+
+```bash
+uv run bioflow-ai execution-worker [OPTIONS]
+```
+
+启动共享 Celery Worker，负责执行工作流 DAG 节点任务和资源准备任务。Worker 通过 `config.toml` 中 `[celery]` 配置的 RabbitMQ（broker）和 Redis（backend）接收并上报任务。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--concurrency` | `4` | 允许同时执行的任务并发数（最小为 `1`） |
 
 ---
 
@@ -65,17 +71,17 @@ API 服务器和工作节点必须同时运行，工作流执行才能正常工�
 uv run bioflow-ai agent-worker [OPTIONS]
 ```
 
-启动专门执行 Web 智能体任务的独立 Celery Worker。它使用单独的队列，避免智能体运行占用普通工作流 Worker。
+启动专门处理 Web 端 AI 智能体任务的独立 Celery Worker。它消费独立队列，避免智能体运行占用工作流执行 Worker 的资源。
 
-| Option | 默认值 | 说明 |
+| 选项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `--concurrency` | `1` | 可以同时执行的智能体任务数量 |
+| `--concurrency` | `1` | 允许同时执行的智能体任务数（最小为 `1`） |
 
-完整使用平台时，需要同时保持 API、工作流 Worker 和智能体 Worker 运行。
+完整使用平台功能时，请同时保持 `api`、`execution-worker` 和 `agent-worker` 三个进程运行。
 
 ---
 
-## `init` — 初始化与数据库管理
+## `init` — 初始化与数据库维护
 
 ```bash
 uv run bioflow-ai init <subcommand>
@@ -87,17 +93,15 @@ uv run bioflow-ai init <subcommand>
 uv run bioflow-ai init system-init
 ```
 
-完整的一次性初始化。按顺序执行以下步骤：
+执行完整的一次性数据初始化，依次完成：
 
-1. 交互式创建首个管理员账户（若已存在任何用户则跳过）
-2. 从 `presets/images.parquet` 导入容器镜像记录
-3. 从 `presets/tool_docs.parquet` 导入工具文档
-4. 从 `presets/tools.parquet` 导入工具节点定义
-5. 重建所有 Milvus 向量索引
+1. 当用户表为空时，交互式创建首个管理员账号（已有用户时跳过）
+2. 导入容器镜像记录（`presets/images.parquet`）
+3. 导入工具文档（`presets/tool_docs.parquet`）
+4. 导入工具节点定义（`presets/tools.parquet`）与工具记忆
+5. 重建所有 Milvus 向量索引（含辅助节点索引）
 
-如果本地找不到预设文件，将自动从项目的 Hugging Face bucket 下载。
-
-全新安装后请**只运行一次**。增量更新请参阅 [`init-db`](#init-db) 和 [`rebuild-index`](#rebuild-index)。
+本地缺少预置文件时会自动从 Hugging Face 下载。若仅需增量更新或重建索引，请使用下方的 [`init-db`](#init-db) 和 [`rebuild-index`](#rebuild-index)。
 
 ---
 
@@ -107,7 +111,7 @@ uv run bioflow-ai init system-init
 uv run bioflow-ai init create-admin
 ```
 
-用户表为空时，交互式输入首个管理员的邮箱、用户名和最终密码。如果用户已存在，该命令会直接退出且不做更改。系统不会创建默认凭据。
+当用户表为空时，交互式输入首个管理员的邮箱、用户名和密码。如果数据库中已存在用户，命令会直接退出且不做修改。
 
 ---
 
@@ -117,18 +121,18 @@ uv run bioflow-ai init create-admin
 uv run bioflow-ai init init-db [OPTIONS]
 ```
 
-将预设数据记录导入数据库，并重建对应的 Milvus 向量索引。
+从预置文件导入数据库记录，并同步重建对应的 Milvus 向量索引。
 
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `-d, --databases` | `all` | 目标数据集：`all`、`image`、`tool` 或 `doc`。 |
-| `--drop-old` | `false` | 导入前删除现有记录。不使用该标志时，新记录将追加写入。 |
+| `-d, --databases` | `all` | 目标数据集：`all`、`image`、`doc`、`tool` 或 `tool-memory`。 |
+| `--drop-old` | `false` | 导入前清空旧记录；不加此标志时追加写入。 |
 
 ```bash
-# 重新导入所有内容，并替换现有记录
+# 替换并重新导入全部预置数据
 uv run bioflow-ai init init-db --drop-old
 
-# 仅重新导入工具定义，保留镜像和文档不变
+# 仅重新导入工具定义，保留其他数据
 uv run bioflow-ai init init-db -d tool --drop-old
 ```
 
@@ -140,18 +144,18 @@ uv run bioflow-ai init init-db -d tool --drop-old
 uv run bioflow-ai init rebuild-index [OPTIONS]
 ```
 
-基于当前数据库内容删除并重建 Milvus 向量索引，不修改关系型数据库记录。
+根据当前关系型数据库中的记录删除并重建 Milvus 向量索引，不改动数据库表内容。
 
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `-c, --collections` | `all` | 目标集合：`all`、`tool`、`image` 或 `processor`。 |
 
 ```bash
-# 重建所有集合
+# 重建所有向量集合
 uv run bioflow-ai init rebuild-index
 
 # 仅重建工具集合
 uv run bioflow-ai init rebuild-index -c tool
 ```
 
-在手动编辑工具或镜像记录后，或需要从损坏的向量索引中恢复时，请使用此命令。
+在更换 Embedding 模型、手动修改工具/镜像记录，或需要修复向量索引时使用此命令。

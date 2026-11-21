@@ -1,59 +1,83 @@
 ---
 title: 快速开始
-description: 使用自动初始化向导部署 BioFlowAI
+description: 安装并初始化 BioFlow AI，快速启动本地服务
 icon: Rocket
 ---
 
-本指南使用 `uv` 和 Docker 完成默认本地部署。Podman 用户请先阅读 <DynamicLink href="/[lang]/docs/configuration/using-podman">使用 Podman</DynamicLink>。
+本指南演示如何在本地使用 `uv` 和 Docker 部署 BioFlow AI。如果你打算使用 Podman，请先查看 <DynamicLink href="/[lang]/docs/configuration/using-podman">使用 Podman</DynamicLink>。
 
-## 系统依赖
+## 环境要求
 
-| 需求 | 说明 |
+| 依赖 | 说明 |
 | --- | --- |
-| **[uv](https://docs.astral.sh/uv/)** | Python 包与命令运行环境 |
-| **Docker + Docker Compose** | PostgreSQL、Redis、RabbitMQ、RustFS、Milvus、Web UI 和工具容器 |
+| **Linux（推荐）** | 推荐使用 Linux 环境进行本地部署 |
+| **Python 3.13+** | 后端运行环境 |
+| **[uv](https://docs.astral.sh/uv/)** | Python 包管理与命令运行工具 |
+| **Docker + Docker Compose** | 运行 PostgreSQL、Redis、RabbitMQ、RustFS、Milvus、Web UI 以及工具容器（也可使用 Podman + Podman Compose） |
 
-## 第一步 — 克隆并安装
+<Callout type="info">
+  建议使用 rootless 容器运行时，避免分析任务输出的文件归属于宿主机 `root` 用户。
+</Callout>
+
+## 第一步 — 安装 BioFlow AI
+
+不需要克隆代码仓库。新建一个空的部署目录，直接通过 `uv` 安装即可：
 
 ```bash
-git clone https://github.com/QIBEBT-SCC/bioflow-ai.git
-cd bioflow-ai
-uv sync
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add bioflow-ai
 ```
 
+使用 Podman 时，在安装命令中加上 `--extra podman`（即 `uv add --extra podman bioflow-ai`）。
+
+<Accordions>
+  <Accordion title="从源码安装（开发或自行构建）">
+    如果你需要修改源码或参与开发，可以克隆仓库后同步依赖：
+
+    ```bash
+    git clone https://github.com/QIBEBT-SCC/bioflow-ai.git
+    cd bioflow-ai
+    uv sync            # Docker 用户
+    # uv sync --extra podman   # Podman 用户
+    ```
+  </Accordion>
+</Accordions>
+
 ## 第二步 — 运行自动初始化
+
+在部署目录中启动交互式初始化向导：
 
 ```bash
 uv run bioflow-ai auto-init
 ```
 
-向导会依次完成：
+向导会引导你完成以下流程：
 
-1. 生成 `config.toml`，配置网络、存储、资源、容器运行时、嵌入模型和 PDF 解析器。
-2. 检查默认端口；冲突时自动顺延，并同步配置与 Compose。
-3. 可选下载测试数据。
-4. 从运行时模板生成 `docker-compose.yml`，启动基础设施和 Web UI，并等待关键服务就绪。
-5. 创建数据库表、默认管理员、预置工具数据和 Milvus 向量索引。
-6. 配置 DeepSeek、OpenAI 或 OpenAI-compatible Custom Provider，并分配系统模型角色。
+1. **生成基础配置与端口检查**：配置网络代理、存储路径、任务资源上限、容器运行时和 PDF 解析器，生成 `config.toml`；如果默认端口已被占用，会自动顺延到可用端口。
+2. **准备部署资源与基础设施**：将可编辑的 Skills 写入 `presets/skills/`、数据库初始化脚本写入 `presets/sql/`，生成 `docker-compose.yml` 并启动基础设施容器与 Web UI，等待关键服务就绪。
+3. **准备数据库**：自动创建所需的数据库表结构。
+4. **集中配置模型**：依次配置知识库使用的 Embedding 模型，以及对话与智能体使用的 LLM 提供商（DeepSeek、OpenAI 或 OpenAI 兼容的自定义服务），并分配系统模型角色。
+5. **导入数据与创建管理员**：创建首个管理员账号、导入预置工具库并构建 Milvus 向量索引，同时可选择下载示例测试数据。
 
-部分步骤会在执行前询问是否继续。详细行为和重新运行注意事项见 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
+向导中的每个提示、默认值和重复运行说明，请参阅 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
 
 <Callout type="warn">
-  初始化可能从 Hugging Face 下载测试数据和缺失的预置文件。受限网络环境请在向导中配置代理。
+  初始化过程中会从 Hugging Face 下载缺失的预置数据文件，以及可选的示例测试数据。如果当前网络访问受限，请在向导第一步开启代理配置。
 </Callout>
 
-## 第三步 — 启动后端进程
+## 第三步 — 启动后端服务
 
-初始化向导不会常驻运行 FastAPI 和 Worker。请在三个终端中分别启动：
+初始化向导只负责拉起基础设施容器和 Web UI，不会常驻运行后端进程。请在**同一个部署目录**下，打开三个终端分别启动：
 
 ```bash
-# 终端 1 — API 服务
+# 终端 1 — API 服务（内置工作流 Dispatcher）
 uv run bioflow-ai api
 ```
 
 ```bash
-# 终端 2 — Celery Worker
-uv run bioflow-ai worker
+# 终端 2 — 统一执行 Worker
+uv run bioflow-ai execution-worker --concurrency 4
 ```
 
 ```bash
@@ -61,26 +85,26 @@ uv run bioflow-ai worker
 uv run bioflow-ai agent-worker
 ```
 
-默认地址如下：
+默认访问地址：
 
-| 服务 | 地址 |
+| 服务 | 默认地址 |
 | --- | --- |
 | Web UI | `http://localhost:3000` |
 | FastAPI | `http://localhost:8000` |
 
-如果默认端口已被占用，请使用初始化向导显示的新端口。
+如果默认端口在初始化时被占用，请使用终端中提示的实际端口。
 
-## 第四步 — 登录
+## 第四步 — 登录并开始使用
 
-打开 Web UI，使用初始化时输入的管理员邮箱和密码登录。系统不再提供默认凭据。向导中已经配置的 Provider 和模型可在 Web UI 的模型设置页面继续维护，包括补充未自动识别的价格。
+在浏览器打开 Web UI，使用初始化过程中创建的管理员邮箱和密码登录。登录之后，你可以随时在 Web UI 的模型设置页面管理模型提供商、调整角色分配，或为未自动识别定价的模型补充价格。
 
 ![首页](/homepage.png)
 
-## 后续步骤
+## 延伸阅读
 
 <Cards>
   <Card title="工作流连接" href="/zh/docs/introduction/workflow-connections" description="了解节点连接、子图、ForEach 和校验错误的处理方法" />
-  <Card title="自动初始化" href="/docs/configuration/initialization" description="了解向导的每个阶段和重新运行行为" />
-  <Card title="配置文件" href="/docs/configuration" description="查看 config.toml 的实际字段和默认值" />
-  <Card title="CLI 参考" href="/docs/cli" description="启动服务以及维护数据库和向量索引" />
+  <Card title="自动初始化" href="/zh/docs/configuration/initialization" description="查看向导的每个阶段、提示项和重复运行行为" />
+  <Card title="配置概览" href="/zh/docs/configuration" description="了解 config.toml 的配置项与默认值" />
+  <Card title="CLI 参考" href="/zh/docs/cli" description="常用服务启动、数据库初始化与向量索引维护命令" />
 </Cards>

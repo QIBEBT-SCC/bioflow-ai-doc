@@ -1,17 +1,17 @@
 ---
 title: 使用 Podman
-description: 使用自动初始化向导配置 Podman
+description: 使用 Podman 部署 BioFlow AI 并运行容器化分析工具
 ---
 
-BioFlowAI 可以用 Podman 启动项目依赖，并通过 Podman API 运行生物信息学工具容器。项目已包含独立的 `deploy/podman/docker-compose.yml` 模板，不需要手动修改 Docker 模板。
+BioFlow AI 原生支持通过 Podman 启动基础设施容器，并通过 Podman API 调度生物信息学工具容器。安装包已内置专用的 Podman Compose 模板，初始化时会自动适配，无需手动修改配置。
 
 <Callout type="info">
-  本页主要面向 Linux 上的 rootless Podman。macOS 和 Windows 通常通过 Podman machine 运行，宿主机网络和挂载路径可能不同。
+  本页主要面向 Linux 上的 rootless Podman。macOS 和 Windows 通常通过 Podman machine 运行，宿主机网络和挂载路径可能有所不同。
 </Callout>
 
-## 安装 Podman 和 Compose
+## 安装 Podman 与 Compose
 
-安装 Podman 以及 `podman compose` 可用的 Compose Provider。发行版也可以直接提供 `podman-compose`：
+安装 Podman 以及支持 `podman compose` 的 Compose 工具（大多数发行版可直接安装 `podman-compose`）：
 
 ```bash tab="Ubuntu / Debian"
 sudo apt update
@@ -26,65 +26,70 @@ sudo dnf install -y podman podman-compose
 sudo pacman -S podman podman-compose
 ```
 
-验证命令：
+验证安装是否正常：
 
 ```bash
 podman --version
 podman compose version
 ```
 
-`auto-init` 优先使用 `podman compose`；如果该命令不可用，会自动尝试 `podman-compose`。
+`auto-init` 会优先调用 `podman compose`；如果不可用，会自动回退到 `podman-compose`。
 
-## 安装 Python 可选依赖
+## 安装 BioFlow AI 的 Podman 依赖
 
-```bash
+为了让后端通过 Podman API 创建和管理工具容器，安装时需要带上 `--extra podman`：
+
+```bash tab="直接安装（推荐）"
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add --extra podman bioflow-ai
+```
+
+```bash tab="源码安装"
 uv sync --extra podman
 ```
 
-该可选依赖用于后端通过 Podman API 创建和运行工具容器。
-
 ## 启动 Podman Socket
 
-rootless 模式推荐使用 systemd user socket：
+在 rootless 模式下，推荐启用 systemd user socket：
 
 ```bash
 systemctl --user enable --now podman.socket
 ```
 
-验证：
+确认 socket 正常运行：
 
 ```bash
 podman info
 ls /run/user/$(id -u)/podman/podman.sock
 ```
 
-如果没有 systemd user service，可以在当前会话手动启动：
+如果当前环境没有 systemd user service，可以在当前会话中手动启动：
 
 ```bash
 podman system service --time=0 unix:///run/user/$(id -u)/podman/podman.sock
 ```
 
 <Callout type="warn">
-  后端进程和 Podman socket 应由同一个用户运行。使用 systemd 部署后端时，还要保留正确的 `XDG_RUNTIME_DIR`。
+  请确保后端进程与 Podman socket 由同一个用户运行。若使用 systemd 托管后端服务，需保留对应的 `XDG_RUNTIME_DIR` 环境变量。
 </Callout>
 
-## 运行初始化
+## 运行自动初始化
+
+在部署目录中执行：
 
 ```bash
 uv run bioflow-ai auto-init
 ```
 
-在 `Container runtime` 中选择 `podman`。向导将：
+在 `Container runtime` 选项中选择 `podman`。向导会自动完成以下操作：
 
 1. 在 `config.toml` 中写入 `container = "podman"`。
-2. 从 `deploy/podman/docker-compose.yml` 生成根目录 `docker-compose.yml`。
-3. 同步端口和 Web UI 后端地址。
-4. 使用可用的 Podman Compose 命令启动服务。
-5. 等待 PostgreSQL、RustFS 和 Milvus 就绪。
+2. 从内置的 Podman 模板生成部署目录下的 `docker-compose.yml`，并同步端口与 Web UI 的后端地址。
+3. 先通过 `--profile volume-init` 依次运行 `milvus-volume-init` 和 `rustfs-volume-init` 完成数据卷属主初始化，再启动所有常驻服务。
+4. 等待 PostgreSQL、RustFS 和 Milvus 通过健康检查，随后继续数据库建表、模型配置与数据导入。
 
-不要再按旧文档手动替换 `security_opt` 或 `host.docker.internal`；这些差异由 Podman 模板统一管理。
-
-## 日常命令
+## 日常管理命令
 
 ```bash
 podman compose ps
@@ -92,7 +97,7 @@ podman compose logs -f standalone
 podman compose up -d
 ```
 
-如果向导提示已回退到 `podman-compose`，将上述命令中的 `podman compose` 替换为 `podman-compose`。
+如果向导提示已回退到 `podman-compose`，将上述命令中的 `podman compose` 替换为 `podman-compose` 即可。
 
 ## 常见问题
 
@@ -104,23 +109,21 @@ echo "$XDG_RUNTIME_DIR"
 ls -l /run/user/$(id -u)/podman/podman.sock
 ```
 
-确认运行 API 和 Worker 的用户有权限访问该 socket。
+确认运行 API 和 Worker 的用户对上述 socket 文件拥有读写权限。
 
-### Compose 无法运行
+### Compose 不可用
 
-分别检查：
+分别检查以下命令，只要其中一种可用即可：
 
 ```bash
 podman compose version
 podman-compose --version
 ```
 
-只需其中一种可用。
-
 ### Web UI 无法访问 API
 
-确认 FastAPI 已手动启动，且 `[network].host` 为 `0.0.0.0`。如果 API 端口在初始化后又被手动修改，需要同步 `docker-compose.yml` 中 Web UI 的 `BACKEND_API_URL`。
+请确认 `uv run bioflow-ai api` 已在部署目录启动，且 `config.toml` 中的 `[network].host` 为 `0.0.0.0`。如果在初始化之后手动修改了 API 端口，请同步更新 `docker-compose.yml` 中 Web UI 的 `BACKEND_API_URL`。
 
-## 切回 Docker
+## 切换回 Docker
 
-重新运行 `auto-init`，并在 `Container runtime` 中选择 `docker`；也可以将 `[docker].container` 改为 `docker` 后重新运行向导并保留现有配置。向导会从 Docker 模板重新生成 Compose 文件。
+重新运行 `uv run bioflow-ai auto-init`，在 `Container runtime` 中选择 `docker`；或者手动将 `config.toml` 中的 `[docker].container` 改为 `"docker"` 后重新运行向导并保留现有配置，向导会自动按 Docker 模板重新生成 `docker-compose.yml`。

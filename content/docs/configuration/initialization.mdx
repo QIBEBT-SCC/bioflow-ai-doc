@@ -1,111 +1,101 @@
 ---
 title: Automatic Initialization
-description: Configure and initialize BioFlow AI with the interactive wizard
+description: Configure BioFlow AI, start services, and initialize data with the interactive wizard
 ---
 
-Run the wizard from the project root:
+From your deployment directory, run:
 
 ```bash
 uv run bioflow-ai auto-init
 ```
 
-This is the recommended entry point for a new deployment. It generates `config.toml`, checks ports, starts project containers, initializes preset data, and configures AI models.
+`auto-init` is the recommended entry point for new deployments. Whether you installed BioFlow AI with `uv add bioflow-ai` or run from a source checkout, it sets up `config.toml`, copies bundled deployment resources, starts infrastructure containers, prepares database tables, configures models, and imports preset data.
 
 <Callout type="info">
-  The wizard does not keep the API or workers running. After initialization, start `uv run bioflow-ai api`, `uv run bioflow-ai worker`, and `uv run bioflow-ai agent-worker` in separate terminals.
+  The wizard does not keep the Python backend running. After initialization finishes, start `uv run bioflow-ai api`, `uv run bioflow-ai execution-worker --concurrency 4`, and `uv run bioflow-ai agent-worker` in separate terminals from the same deployment directory.
 </Callout>
 
 ## Workflow
 
-| Stage | What it does | Can be skipped |
-| --- | --- | --- |
-| Configuration | Creates `config.toml` in the project root | An existing file can be kept |
-| Port Preflight | Finds available ports and updates configuration and Compose | No, when creating configuration |
-| Test Data | Synchronizes the example dataset from Hugging Face | Yes |
-| Project Containers | Generates `docker-compose.yml`, initializes volume ownership through Compose, and waits for service readiness | Yes |
-| System Preset Data | Creates tables and imports the built-in catalog and vector indexes | Yes |
-| AI Providers and Models | Configures providers, models, and system model roles | Not run after a failed prerequisite |
+The wizard runs through the following stages in order:
 
-Skipping an optional stage does not stop the wizard. If an attempted stage fails, the final screen reports that initialization is incomplete.
+| Stage | What it does | Notes |
+| --- | --- | --- |
+| **Configuration & Port Preflight** | Creates `config.toml` in the deployment directory and shifts occupied default ports | Existing `config.toml` can be kept |
+| **Deployment Presets** | Copies editable Skills to `presets/skills/` and SQL init scripts to `presets/sql/` | Fills missing files and preserves existing copies |
+| **Project Containers** | Generates `docker-compose.yml` from the bundled template, prepares volumes, starts services, and waits for readiness | Optional |
+| **Database Preparation** | Creates any missing database tables | Stops the wizard if containers or table creation fail |
+| **Model Configuration** | Configures the embedding model and chat/agent models together, then assigns system roles | Existing complete settings can be kept |
+| **Data Initialization** | Runs **System Preset Data** (admin account, preset catalog, vector indexes) and optional **Test Data** download | Both steps can be skipped |
+
+Skipping an optional step does not abort the wizard. If an attempted step fails, the summary screen indicates that initialization is incomplete—fix the reported issue and rerun `auto-init`.
 
 ## Configuration prompts
 
-The labels below match the English TUI exactly. Press Enter to accept a displayed default.
+Prompts are displayed in English and match the tables below. Press Enter to accept any shown default.
 
 ### Existing `config.toml`
 
-If the file already exists, the wizard asks `config.toml already exists. Overwrite it?`.
+When `config.toml` already exists in the deployment directory, the wizard asks `config.toml already exists. Overwrite it?`:
 
 | Answer | Result |
 | --- | --- |
-| `No` (default) | Keeps the file unchanged, skips all configuration prompts and Port Preflight, then continues initialization |
-| `Yes` | Collects configuration again and replaces the file |
+| `No` (default) | Keeps the existing file, skips configuration prompts and Port Preflight, and continues with the remaining stages |
+| `Yes` | Collects all configuration prompts again and overwrites the file |
 
 <Callout type="warn">
-  Overwriting creates a complete new configuration. Back up custom passwords, external service URLs, and security settings first.
+  Overwriting replaces the entire `config.toml`. Back up any custom passwords, external service URLs, or security settings before choosing `Yes`.
 </Callout>
 
-### Network Configuration
+### `Network Configuration`
 
 | TUI prompt | Accepted value and default | What it sets |
 | --- | --- | --- |
-| `Use a network proxy?` | `Yes` or `No`; default `No` | Enables the system proxy used for outbound requests and downloads |
+| `Use a network proxy?` | `Yes` or `No`; default `No` | Enables the system proxy for outbound requests and downloads |
 | `Proxy type` | `http` or `socks5`; default `http` | Proxy protocol |
 | `Proxy host` | Hostname or IP without a URL scheme; default `localhost` | Proxy server host |
 | `Proxy port` | Positive integer; default `7890` | Proxy server port |
 
-The last three prompts only appear when `Use a network proxy?` is answered with `Yes`.
+The last three prompts appear only when you answer `Yes` to `Use a network proxy?`.
 
-### Storage Paths
+### `Storage Paths`
 
-Paths may be relative to the project root or absolute.
+Paths can be absolute or relative to the deployment directory. Choose a volume with enough free space for input datasets and workflow outputs.
 
 | TUI prompt | Default | What it stores |
 | --- | --- | --- |
-| `Runtime data path (storage_path)` | `./storage` | General runtime and analysis data |
+| `Runtime data path (storage_path)` | `./storage` | General runtime data and analysis outputs |
 | `Biological database path (bio_db_path)` | `./storage/bio_dbs` | Downloaded biological databases |
 | `Reference genome path (genome_path)` | `./storage/genome` | Reference genomes |
-| `Test data path (test_data_path)` | `./testdata` | Example data downloaded by the next stage |
+| `Test data path (test_data_path)` | `./testdata` | Optional example dataset |
 
-Use directories on storage with enough capacity for your datasets and workflow outputs.
+### `Resource Limits`
 
-### Resource Limits
-
-| TUI prompt | Accepted value and default | What it sets |
-| --- | --- | --- |
-| `Maximum threads (max_thread)` | Positive integer; default `8` | Default CPU thread limit for analysis tasks |
-| `Maximum memory (max_mem, e.g. 4G)` | Memory string such as `4G`, `16G`, or `512M`; default `4G` | Default memory limit for analysis tasks |
-
-These values are task defaults, not a reservation made during initialization.
-
-### Container Runtime
+Default compute limits for analysis tasks (not reserved upfront during initialization):
 
 | TUI prompt | Accepted value and default | What it sets |
 | --- | --- | --- |
-| `Container runtime` | `docker` or `podman`; default `docker` | Runtime used for project services and analysis tools |
-| `docker.io username (optional)` | Username or blank | Registry username used when pulling images |
-| `docker.io password (optional)` | Password or access token, or blank | Registry credential stored in `config.toml` |
+| `Maximum threads (max_thread)` | Positive integer; default `8` | Default CPU thread limit per analysis task |
+| `Maximum memory (max_mem, e.g. 4G)` | Memory string such as `4G`, `16G`, or `512M`; default `4G` | Default memory limit per analysis task |
 
-Use the runtime whose Compose integration is already installed. Podman installations must install the Python extra with `uv sync --extra podman`.
-
-### Knowledge Base Embedding
+### `Container Runtime`
 
 | TUI prompt | Accepted value and default | What it sets |
 | --- | --- | --- |
-| `Embedding model name` | Provider model ID; default `Qwen/Qwen3-Embedding-4B` | Embedding model used to build and search knowledge-base vectors |
-| `Embedding API base URL` | OpenAI-compatible API root; default `https://api.siliconflow.cn/v1/` | Endpoint serving the embedding model |
-| `Embedding API key` | API key required by that endpoint | Credential used for embedding requests |
+| `Container runtime` | `docker` or `podman`; default `docker` | Runtime for infrastructure and bioinformatics tool containers |
+| `docker.io username (optional)` | Username or blank | Registry username for image pulls |
+| `docker.io password (optional)` | Password, access token, or blank | Registry credential saved to `config.toml` |
 
-The model ID must exist at the selected endpoint. This setting is independent of the chat and agent models configured later.
+Select a runtime whose Compose integration is installed. When using Podman, include `--extra podman` during installation (`uv add --extra podman bioflow-ai`, or `uv sync --extra podman` from source).
 
-### PDF Parser
+### `PDF Parser`
 
 | TUI prompt | Accepted value and default | What it sets |
 | --- | --- | --- |
-| `PDF parser engine` | `local`, `open_mineru`, `mineru`, `doc2x`, or `grobid`; default `local` | Parser selected for documents added to the knowledge base |
+| `PDF parser engine` | `local`, `open_mineru`, `mineru`, `doc2x`, or `grobid`; default `local` | Parser used when ingesting PDFs into the knowledge base |
 | `Batch size (batch_size)` | Positive integer; default `5` | PDF parsing batch size |
 
-Additional prompts depend on the selected engine:
+Engine-specific prompts:
 
 | Engine | TUI prompt | Accepted value and default |
 | --- | --- | --- |
@@ -116,12 +106,12 @@ Additional prompts depend on the selected engine:
 | `mineru` | `Request timeout (seconds)` | Positive integer; default `600` |
 
 <Callout type="warn">
-  The runtime implements `local` and `open_mineru`. The default `local` uses firecrawl-anydoc without a parser service or API key and supports text-based PDFs; PDFs containing scanned pages require an OCR-capable parser such as `open_mineru`. The other listed engine names remain accepted by the configuration but are not implemented. See <DynamicLink href="/[lang]/docs/configuration/pdf-parser">PDF Parser</DynamicLink> for details.
+  The runtime currently implements `local` and `open_mineru`. The default `local` engine uses `firecrawl-anydoc` with no external service or API key and works well for text-based PDFs; scanned PDFs require an OCR-capable engine such as `open_mineru`. Other listed engines remain accepted in configuration for compatibility. See <DynamicLink href="/[lang]/docs/configuration/pdf-parser">PDF Parser</DynamicLink> for details.
 </Callout>
 
-## Port Preflight and Compose
+### `Port Preflight`
 
-After collecting configuration, the wizard checks these host ports. If a port is occupied, it finds the next available port and updates both `config.toml` and the generated `docker-compose.yml`.
+After collecting configuration, the wizard checks the host ports below. Any occupied port is shifted to the next available port and synchronized across `config.toml` and `docker-compose.yml`:
 
 | Service | Default port |
 | --- | --- |
@@ -133,64 +123,59 @@ After collecting configuration, the wizard checks these host ports. If a port is
 | Milvus | `19530` |
 | Web UI | `3000` |
 
-The Compose file is generated from `deploy/docker/docker-compose.yml` or `deploy/podman/docker-compose.yml`, according to `Container runtime`.
+## `Project Containers` and `Database Preparation`
 
-## Test Data
-
-The wizard displays `Test data path` and `Download proxy`, then asks one of the following:
-
-- `Download the test dataset?` when the target directory is empty; default `Yes`.
-- `The test data directory is not empty. Synchronize or update it?` when files already exist; default `No`.
-
-Answering `Yes` runs `uvx hf sync` for `hf://buckets/Aye10032/bioflow-ai-testdata`. The test dataset is optional and is intended for trying the platform after deployment.
-
-## Project Containers
-
-The prompt is `Start project containers with docker?` or `Start project containers with podman?`, with `Yes` as the default.
+After copying bundled deployment resources (`presets/skills/` and `presets/sql/`), the wizard asks `Start project containers with docker?` (or `podman`), defaulting to `Yes`.
 
 When accepted, the wizard:
 
-1. Checks the selected runtime and its native Compose command.
-2. Generates the root `docker-compose.yml` and synchronizes the Web UI backend port.
-3. Runs `compose up -d`, including when project services are already running, to apply the generated configuration and run the volume initializers.
-4. Starts PostgreSQL, Redis, RabbitMQ, etcd, and the Web UI; RustFS and Milvus wait for their respective volume initializers to complete successfully.
-5. Confirms that both volume initializers exited successfully, required services are running, and PostgreSQL, RustFS, and Milvus pass health checks.
+1. Verifies the selected container runtime and its Compose command.
+2. Generates `docker-compose.yml` in the deployment directory from the bundled Docker or Podman template, syncing shifted ports and the Web UI `BACKEND_API_URL`.
+3. Initializes volume permissions and starts services:
+   - **Docker**: Runs `docker compose -f docker-compose.yml up -d`, which executes `rustfs-volume-init` and `milvus-volume-init` before starting RustFS and Milvus.
+   - **Podman**: Runs `milvus-volume-init` and `rustfs-volume-init` explicitly with `--profile volume-init run --rm -T --no-deps`, then runs `up -d` for the long-running services.
+4. Waits until PostgreSQL, RustFS, and Milvus pass health checks.
+5. Runs `Database Preparation` to create any missing tables.
 
-All three templates under `deploy/docker/`, `deploy/podman/`, and `deploy/dev/` include `rustfs-volume-init` and `milvus-volume-init`. These short-lived containers use the same images and data mounts as their corresponding services. They run as container root, read the runtime user's UID/GID from the image, and recursively set ownership of the data directory and its existing files. The Python wizard no longer runs host-side `chown` or `podman unshare chown`.
+If container startup or database preparation fails, the wizard stops with an error notice so you can fix the issue and rerun `auto-init`.
 
-By default, the data directories are `./volumes/rustfs` and `./volumes/milvus`. Set `DOCKER_VOLUME_DIRECTORY` to change their parent directory. Each initializer writes an owner marker after the recursive ownership update: `.rustfs-volume-owner-<uid>-<gid>` or `.milvus-volume-owner-<uid>-<gid>`. An existing matching marker skips that update on later runs. After restoring files owned by a different user, remove the matching marker from the restored directory and run Compose again while the affected service is stopped. The initializer containers normally remain exited; the readiness check does not require them to keep running.
+<Accordions>
+  <Accordion title="How volume ownership initialization works (advanced)">
+    The Compose templates include two one-shot containers, `rustfs-volume-init` and `milvus-volume-init`. They use the same images and mounts as their target services, read the runtime user's UID/GID from the image, and recursively set ownership on `./volumes/rustfs` and `./volumes/milvus` (override the parent directory via `DOCKER_VOLUME_DIRECTORY`).
 
-## System Preset Data
+    Once done, each container writes an owner marker (`.rustfs-volume-owner-<uid>-<gid>` or `.milvus-volume-owner-<uid>-<gid>`) so subsequent runs skip the recursive update. If you restore backup files owned by a different user, stop the affected service, remove the marker file from the restored directory, and rerun initialization.
+  </Accordion>
+</Accordions>
 
-The prompt `Initialize system preset data and vector indexes?` defaults to `Yes`.
+## `Model Configuration`
 
-When accepted, the wizard creates database tables and imports images, tool documentation, tool definitions, and related Milvus indexes. Missing preset files are downloaded from the `Aye10032/bioflow-ai-prebuild` Hugging Face bucket.
+Once the database tables are ready, the wizard configures all models in one place.
 
-If the user table is empty, it also asks:
+### `Embedding Model`
+
+Used to build and search Milvus knowledge-base vectors, independent of the chat and agent models below:
 
 | TUI prompt | Accepted value and default | What it sets |
 | --- | --- | --- |
-| `Administrator email` | Non-empty email address | Login email for the first administrator |
-| `Administrator username` | Non-empty name; default `admin` | Display name for the first administrator |
-| `Administrator password (any strength, required, maximum 128 UTF-8 bytes)` | Non-empty password up to 128 UTF-8 bytes | Login password for the first administrator |
+| `Embedding model name` | Model ID offered by the endpoint; default `Qwen/Qwen3-Embedding-4B` | Embedding model name |
+| `Embedding API base URL` | OpenAI-compatible API root; default `https://api.siliconflow.cn/v1/` | Embedding service endpoint |
+| `Embedding API key` | API key for the endpoint | Credential for embedding requests (leave blank when updating to keep the current key) |
 
-No fixed administrator credentials are created or printed. If an account already exists, these prompts are skipped.
+If an embedding API key is already saved in `config.toml`, the wizard asks `Update the saved embedding model (<model>)?` (default `No`) so you can keep it with a single Enter.
 
-## AI Providers and Models
+### `Chat Models`
 
-`Select AI providers to enable (Space to select, Enter to confirm)` requires at least one choice:
+When reusing an existing `config.toml` where all system model roles already point to active models, the wizard displays the current assignments and asks `Update the saved chat models and role assignments?` (default `No`).
 
-| Choice | Built-in model choices | What to enter |
+To configure or update providers, select at least one option at `Select AI providers to enable (Space to select, Enter to confirm)`:
+
+| Choice | Built-in model presets | Required fields |
 | --- | --- | --- |
-| `DeepSeek` | `deepseek-v4-flash`, `deepseek-v4-pro` | A DeepSeek API key, proxy preference, enabled models, and display names |
-| `OpenAI` | `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` | An OpenAI API key, proxy preference, enabled models, and display names |
-| `Custom (OpenAI-compatible)` | User-defined | Provider name, complete base URL, optional API key, proxy preference, and one or more model API names |
+| `DeepSeek` | `deepseek-flash`, `deepseek-v4-pro` | API key, proxy preference, enabled models, and display names |
+| `OpenAI` | `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | API key, proxy preference, enabled models, and display names |
+| `Custom (OpenAI-compatible)` | User-defined | Provider name, full base URL (`http://` or `https://`), optional API key, proxy preference, and one or more model API names |
 
-For official providers, the TUI asks `Use the system proxy for <Provider>?`, then `Select <Provider> models to enable (Space to select, Enter to confirm)`. Each selected model gets a `<model> display name`; press Enter to keep the API name.
-
-For a Custom provider, `Provider base URL` must include `http://` or `https://`. `Model API name (model name)` must match the ID accepted by that service. Use `Add another model to this provider?` to enter more than one.
-
-The role screen assigns one configured model to each system role. Choose `Select a role to change`, select a model, and repeat as needed. Select `Done` to save.
+Next, assign a configured model to each of the 7 system roles using `Select a role to change`, then choose `Done` to save:
 
 - `Long-context model`
 - `Agent model`
@@ -200,14 +185,36 @@ The role screen assigns one configured model to each system role. Choose `Select
 - `Chat model`
 - `Vision model`
 
-Known model prices are filled automatically. Unrecognized models are temporarily priced at `0`; add their pricing later in the Web UI model settings.
+Pricing for recognized models is filled automatically. Unrecognized models default to `0` and can be updated later in the Web UI model settings.
 
-## Running the wizard again
+## `Data Initialization`
 
-`auto-init` can be run again to synchronize test data, start missing containers, or update model settings. Keep in mind:
+The final stage populates system presets and optionally downloads the example dataset.
+
+### `System Preset Data`
+
+Confirm `Initialize system preset data and vector indexes?` (default `Yes`) to:
+
+1. **Create the initial administrator**: When the user table is empty, the wizard prompts for an administrator email, username (default `admin`), and password (required, up to 128 UTF-8 bytes). If a user already exists, this prompt is skipped.
+2. **Import system presets**: Imports built-in container images, tool documentation, tool definitions, and tool memories. Missing preset files are downloaded automatically from the `Aye10032/bioflow-ai-prebuild` Hugging Face bucket.
+3. **Build vector indexes**: Rebuilds the Milvus indexes for images, tools, and auxiliary nodes.
+
+### `Test Data`
+
+The wizard displays `Test data path` and `Download proxy`, then asks:
+
+- When the directory is empty: `Download the test dataset?` (default `Yes`)
+- When files already exist: `The test data directory is not empty. Synchronize or update it?` (default `No`)
+
+Answering `Yes` runs `uvx hf sync` against `hf://buckets/Aye10032/bioflow-ai-testdata`. This dataset is optional and meant for trying out the platform after deployment.
+
+## Rerunning the wizard
+
+You can rerun `uv run bioflow-ai auto-init` anytime from the deployment directory to fill in missing files, start containers, update models, or sync test data. Keep in mind:
 
 - Answering `No` to `config.toml already exists. Overwrite it?` skips Port Preflight.
-- Running System Preset Data again rebuilds related preset records and vector indexes.
-- The provider stage deactivates providers that are not selected in the current run.
+- Deployment preset copying (`presets/skills/` and `presets/sql/`) only adds missing files and preserves any local edits.
+- Rerunning `System Preset Data` rebuilds the preset records and vector indexes.
+- When updating `Chat Models`, any provider left unselected in the current run is deactivated.
 
-For database or vector-index maintenance only, use the [`bioflow-ai init` commands](/docs/cli#init--initialisation-and-database-management) instead of rerunning the full wizard.
+If you only need to maintain database records or rebuild vector indexes, use the <DynamicLink href="/[lang]/docs/cli#init--initialization-and-database-management">`bioflow-ai init` subcommands</DynamicLink> directly.

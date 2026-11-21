@@ -1,59 +1,83 @@
 ---
 title: Quick Start
-description: Deploy BioFlowAI with the automatic initialization wizard
+description: Install, initialize, and start BioFlow AI locally
 icon: Rocket
 ---
 
-This guide uses `uv` and Docker for the default local deployment. Podman users should first read <DynamicLink href="/[lang]/docs/configuration/using-podman">Using Podman</DynamicLink>.
+This guide walks through a local deployment of BioFlow AI with `uv` and Docker. If you prefer Podman, read <DynamicLink href="/[lang]/docs/configuration/using-podman">Using Podman</DynamicLink> first.
 
-## System dependencies
+## Requirements
 
 | Requirement | Purpose |
 | --- | --- |
-| **[uv](https://docs.astral.sh/uv/)** | Python packages and command environment |
-| **Docker + Docker Compose** | PostgreSQL, Redis, RabbitMQ, RustFS, Milvus, the Web UI, and tool containers |
+| **Linux (recommended)** | Recommended host environment for local deployment |
+| **Python 3.13+** | Backend runtime |
+| **[uv](https://docs.astral.sh/uv/)** | Python package and command runner |
+| **Docker + Docker Compose** | Runs PostgreSQL, Redis, RabbitMQ, RustFS, Milvus, the Web UI, and tool containers (Podman + Podman Compose is also supported) |
 
-## Step 1 — Clone and install
+<Callout type="info">
+  A rootless container runtime is recommended so files produced by analysis tasks are not owned by the host `root` user.
+</Callout>
+
+## Step 1 — Install BioFlow AI
+
+You do not need to clone the repository. Create an empty deployment directory and install BioFlow AI with `uv`:
 
 ```bash
-git clone https://github.com/QIBEBT-SCC/bioflow-ai.git
-cd bioflow-ai
-uv sync
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add bioflow-ai
 ```
 
+When using Podman, include `--extra podman` (`uv add --extra podman bioflow-ai`).
+
+<Accordions>
+  <Accordion title="Install from source (for development)">
+    If you plan to modify the codebase or build from source, clone the repository and sync dependencies:
+
+    ```bash
+    git clone https://github.com/QIBEBT-SCC/bioflow-ai.git
+    cd bioflow-ai
+    uv sync            # Docker
+    # uv sync --extra podman   # Podman
+    ```
+  </Accordion>
+</Accordions>
+
 ## Step 2 — Run automatic initialization
+
+From the deployment directory, launch the interactive wizard:
 
 ```bash
 uv run bioflow-ai auto-init
 ```
 
-The wizard:
+The wizard guides you through five stages:
 
-1. Generates `config.toml` with network, storage, resource, container runtime, embedding model, and PDF parser settings.
-2. Checks default ports and, when necessary, advances to available ports while synchronising configuration and Compose.
-3. Optionally downloads test data.
-4. Generates `docker-compose.yml` from the runtime template, starts infrastructure and the Web UI, and waits for key services.
-5. Creates database tables, the default administrator, preset tool data, and Milvus vector indexes.
-6. Configures DeepSeek, OpenAI, or an OpenAI-compatible Custom provider and assigns system model roles.
+1. **Configuration & port check** — Sets up your network proxy, storage paths, default task limits, container runtime, and PDF parser in `config.toml`, and automatically shifts any occupied host ports.
+2. **Deployment presets & containers** — Copies editable Skills to `presets/skills/` and database init files to `presets/sql/`, generates `docker-compose.yml`, starts infrastructure services and the Web UI, and waits for core services to become healthy.
+3. **Database preparation** — Creates any missing database tables.
+4. **Model configuration** — Configures the embedding model together with chat/agent model providers (DeepSeek, OpenAI, or an OpenAI-compatible custom endpoint) and assigns system model roles.
+5. **Data initialization** — Creates the initial administrator account, imports preset tool catalogs, builds Milvus vector indexes, and optionally downloads the sample test dataset.
 
-Some stages ask for confirmation before running. See <DynamicLink href="/[lang]/docs/configuration/initialization">Automatic Initialization</DynamicLink> for every prompt, accepted value, and rerun behavior.
+See <DynamicLink href="/[lang]/docs/configuration/initialization">Automatic Initialization</DynamicLink> for every prompt, default value, and rerun behavior.
 
 <Callout type="warn">
-  Initialization may download test data and missing preset files from Hugging Face. Configure a proxy in the wizard when running in a restricted network.
+  Initialization downloads missing preset files and the optional test dataset from Hugging Face. If your network requires a proxy, enable it during the first step of the wizard.
 </Callout>
 
-## Step 3 — Start backend processes
+## Step 3 — Start backend services
 
-The wizard does not keep FastAPI or the workers running. Start them in separate terminals:
+The wizard starts the containerized infrastructure and Web UI, but leaves the Python backend processes for you to run. In the **same deployment directory**, start these three processes in separate terminals:
 
 ```bash
-# Terminal 1 — API server
+# Terminal 1 — API server (also hosts the workflow dispatcher)
 uv run bioflow-ai api
 ```
 
 ```bash
-# Terminal 2 — Celery worker
-uv run bioflow-ai worker
+# Terminal 2 — Shared execution worker
+uv run bioflow-ai execution-worker --concurrency 4
 ```
 
 ```bash
@@ -61,18 +85,18 @@ uv run bioflow-ai worker
 uv run bioflow-ai agent-worker
 ```
 
-The default addresses are:
+Default URLs:
 
-| Service | Address |
+| Service | Default URL |
 | --- | --- |
 | Web UI | `http://localhost:3000` |
 | FastAPI | `http://localhost:8000` |
 
-If a default port was occupied, use the replacement port displayed by the wizard.
+If a default port was already in use, open the replacement port shown by the wizard.
 
 ## Step 4 — Sign in
 
-Open the Web UI and sign in with the administrator email and password entered during initialization. There are no default credentials. Providers and models configured by the wizard can be maintained in the Web UI model settings, including prices that were not recognized automatically.
+Open the Web UI in your browser and sign in with the administrator email and password you created during initialization. You can manage model providers, update role assignments, and add pricing for custom models anytime from the Web UI model settings page.
 
 ![Home page](/homepage.png)
 
@@ -80,7 +104,7 @@ Open the Web UI and sign in with the administrator email and password entered du
 
 <Cards>
   <Card title="Workflow Connections" href="/docs/introduction/workflow-connections" description="Connect nodes, configure subgraphs and ForEach, and resolve validation errors" />
-  <Card title="Automatic Initialization" href="/docs/configuration/initialization" description="Understand each wizard stage and rerun behavior" />
-  <Card title="Configuration" href="/docs/configuration" description="Review the actual config.toml fields and defaults" />
-  <Card title="CLI Reference" href="/docs/cli" description="Start services and maintain database and vector indexes" />
+  <Card title="Automatic Initialization" href="/docs/configuration/initialization" description="Review every wizard stage, prompt, and rerun behavior" />
+  <Card title="Configuration" href="/docs/configuration" description="Explore config.toml fields and defaults" />
+  <Card title="CLI Reference" href="/docs/cli" description="Commands for running services and maintaining databases and vector indexes" />
 </Cards>

@@ -1,83 +1,76 @@
 ---
-title: What is BioFlowAI
-description: BioFlowAI — A graph-based intelligent bioinformatics analysis platform
+title: What is BioFlow AI
+description: A graph-driven intelligent bioinformatics analysis platform
 icon: CircleQuestionMark
 ---
 
-## What is BioFlowAI?
+## Overview
 
-BioFlowAI is an intelligent bioinformatics workflow platform that lets researchers design, execute, and monitor complex biological data analysis pipelines — without writing code. Built around a **visual node-based editor**, it combines containerized tool execution, AI-powered workflow design, and a collaborative multi-user environment.
+BioFlow AI is a graph-driven bioinformatics workflow platform. It organizes analysis tools, datasets, and compute tasks into visual node-based workflows, paired with AI agents that help manage samples, build pipelines, diagnose failures, and configure tools—letting researchers focus on scientific questions rather than environment setup and glue scripts.
 
-Whether you're processing RNA-seq reads, aligning genomes, or reproducing a published analysis, BioFlowAI provides the infrastructure to go from raw sequencing data to interpretable results.
-
-## Key Features
+## Key Capabilities
 
 ### Visual Workflow Editor
 
-Workflows are built as **Directed Acyclic Graphs (DAGs)** using a drag-and-drop canvas (React Flow). Each node in the graph represents a step in the analysis — a bioinformatics tool, a data resource, a file operation, or a custom script. Edges between nodes define data dependencies and determine execution order.
+Workflows are built as **Directed Acyclic Graphs (DAGs)** on a drag-and-drop canvas (React Flow). Each node represents a concrete step in the pipeline, and edges define data dependencies and execution order.
 
 Supported node types:
 
 | Type | Description |
 | --- | --- |
 | **Tool** | Bioinformatics tools executed inside containers |
-| **Resource** | Input data: sample files, reference genomes, databases |
-| **Processor** | Built-in file operations (copy, compress, etc.) |
-| **Code** | User-defined Bash scripts |
-| **Value** | Inline string constants |
+| **Resource** | Input datasets: sample files, reference genomes, and databases |
+| **Processor** | Built-in file and data operations (copy, compress, transform, etc.) |
+| **Code** | Custom script nodes |
+| **Value** | Inline parameters and constant values |
 
-### AI-Powered Workflow Design
+### AI-Assisted Workflow Design
 
-BioFlowAI includes an LLM agent system that can help design workflows automatically. Three modes are supported:
+A LangGraph-based agent system supports multiple ways to build and refine pipelines:
 
-- **Autonomous Design** — Describe your analysis goal in natural language; the AI proposes and constructs a complete workflow.
-- **Tool Expansion** — Specify a tool you want to use; the AI builds the surrounding pipeline (QC, alignment, downstream steps).
-- **Literature Reproduction** — Upload a paper; the AI extracts the methods section and reconstructs the analysis workflow.
+- **Autonomous Design** — Describe your analysis goal in natural language; the agent plans the steps and builds an editable workflow.
+- **Tool Expansion** — Pick a core tool; the agent fills in upstream and downstream steps such as QC, alignment, and post-processing.
+- **Literature Reproduction** — Upload a paper; the agent extracts the methods section and reconstructs an executable workflow.
 
-The agent searches a tool knowledge base (backed by Milvus vector search) and the web to identify appropriate tools, versions, and parameters.
+Agents combine the Milvus tool knowledge base with web search to identify suitable tools, container images, and parameters, and can help diagnose and repair failed runs.
 
 ### Containerized Tool Execution
 
-Every tool runs inside an isolated **Docker or Podman container**. This means:
+Every analysis tool runs inside an isolated **Docker or Podman container**:
 
-- No dependency conflicts between tools
-- Reproducible execution across environments
-- GPU passthrough support for accelerated tasks
+- Eliminates dependency conflicts between tools
+- Keeps executions reproducible across environments
+- Supports GPU passthrough for accelerated workloads
 
-Input and output file paths are resolved automatically, with mount conflicts handled transparently.
+Input and output paths are resolved and mounted automatically without hand-crafting container commands.
 
-### Flexible LLM Backend
+### Flexible LLM Providers and Role Assignment
 
-BioFlowAI supports multiple LLM providers through a unified abstraction layer. Each provider can be assigned to a specific role:
+BioFlow AI supports DeepSeek, OpenAI, and any OpenAI-compatible endpoint (including self-hosted models) through a unified model layer. Models can be assigned to dedicated system roles:
 
 | Role | Purpose |
 | --- | --- |
-| `AGENT` | Workflow design and planning |
-| `CHAT` | General user interaction |
-| `CODING` | Script generation |
-| `VISION` | Image analysis |
-| `LONG_CONTEXT` | Extended document analysis |
+| `AGENT` | Workflow design and agent planning |
+| `CHAT` | General interactive chat |
+| `CODING` | Code and script generation |
+| `SIMPLE` | Lightweight helper tasks |
+| `VISION` | Image and figure analysis |
+| `LONG_CONTEXT` | Long-document and paper processing |
 | `HIGH_PERFORMANCE` | Complex reasoning tasks |
 
-Supported providers: **Anthropic (Claude)**, **OpenAI (GPT)**, **Google (Gemini)**, **DeepSeek**.
+### Projects, Samples, and Live Monitoring
 
-### Project & Sample Management
-
-BioFlowAI organizes work around three concepts:
+Work is organized around three core concepts:
 
 - **Projects** — Group related samples and workflow runs.
 - **Samples** — Individual biological datasets (sequencing reads, spectra, images, etc.).
 - **Workflows** — Reusable graph templates that can be imported into any project.
 
-Running a workflow on a project with N samples creates N independent **RunInstances**, each tracked separately.
+Running a workflow across N samples creates N independent **RunInstances**. Each **TaskInstance** streams live status (`pending`, `running`, `success`, `failed`), logs, and output paths through Redis, and failed nodes can be retried individually.
 
-### Real-Time Monitoring
+### Tool Knowledge Base
 
-Task progress is tracked in Redis and exposed through the API. Each **TaskInstance** reports its current status (`pending`, `running`, `success`, `failed`), logs, and output file locations. Failed tasks can be individually retried.
-
-### Knowledge Base
-
-A vector store (Milvus) indexes tool documentation, parameter descriptions, and usage examples. This powers the AI agent's tool discovery and also supports search-assisted parameter filling in the UI.
+Milvus indexes tool documentation, container images, and usage knowledge to power agent tool discovery and search-assisted parameter configuration in the UI.
 
 ## Architecture Overview
 
@@ -93,14 +86,14 @@ A vector store (Milvus) indexes tool documentation, parameter descriptions, and 
 └──────┬────────────────────────────────┬─────────────┘
        │ Celery tasks                   │ LangGraph agents
 ┌──────▼──────────┐           ┌─────────▼─────────────┐
-│  Task Workers   │           │     LLM Agent System   │
+│Execution Workers│           │     Agent Workers      │
 │ (Docker/Podman) │           │  (Workflow Designer,   │
 │                 │           │   Tool Creator, etc.)  │
 └──────┬──────────┘           └───────────────────────┘
        │
 ┌──────▼─────────────────────────────────────────────┐
 │              Infrastructure                         │
-│  PostgreSQL · Redis · RabbitMQ · Milvus · MinIO     │
+│  PostgreSQL · Redis · RabbitMQ · Milvus · RustFS    │
 └────────────────────────────────────────────────────┘
 ```
 
@@ -108,12 +101,12 @@ A vector store (Milvus) indexes tool documentation, parameter descriptions, and 
 
 | Layer | Technology |
 | --- | --- |
-| Backend | FastAPI, Python 3.12+, SQLModel |
+| Backend | FastAPI, Python 3.13+, SQLModel |
 | Task Queue | Celery, RabbitMQ |
 | Database | PostgreSQL |
 | Cache / State | Redis |
 | Vector Store | Milvus |
-| Object Storage | MinIO / RustFS (S3-compatible) |
+| Object Storage | RustFS / S3-compatible storage |
 | Containers | Docker / Podman |
 | AI Framework | LangChain, LangGraph |
 | Package Manager | uv |
@@ -121,5 +114,5 @@ A vector store (Milvus) indexes tool documentation, parameter descriptions, and 
 ## What's Next
 
 <Cards>
-  <Card title="Quick Start" href="/docs/introduction/quick-start" description="Deploy BioFlowAI with Docker Compose" />
+  <Card title="Quick Start" href="/docs/introduction/quick-start" description="Install BioFlow AI and deploy locally with the interactive wizard" />
 </Cards>

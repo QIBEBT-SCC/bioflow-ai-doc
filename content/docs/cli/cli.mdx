@@ -1,15 +1,15 @@
 ---
 title: CLI Reference
-description: Management commands for deploying and operating BioFlowAI
+description: Commands for deploying, running, and maintaining BioFlow AI
 ---
 
-BioFlowAI ships a `bioflow-ai` CLI entry point managed by `uv`. Every command follows the pattern:
+BioFlow AI ships a `bioflow-ai` CLI managed by `uv`. Run all commands from your **deployment directory**:
 
 ```bash
 uv run bioflow-ai <command> [options]
 ```
 
-Append `--help` to any command or subgroup to print its usage inline:
+Append `--help` to any command or subgroup to inspect its options:
 
 ```bash
 uv run bioflow-ai --help
@@ -18,7 +18,7 @@ uv run bioflow-ai init rebuild-index --help
 ```
 
 <Callout type="info">
-  This page covers commands for regular deployment and administration. For the `dev` and `eval` subgroups used during development, see [Developer CLI](/docs/cli-dev).
+  This page covers day-to-day deployment and operations commands. For the `dev` and `eval` subgroups used by contributors and maintainers, see <DynamicLink href="/[lang]/docs/cli/cli-dev">Developer CLI</DynamicLink>.
 </Callout>
 
 ---
@@ -29,33 +29,39 @@ uv run bioflow-ai init rebuild-index --help
 uv run bioflow-ai auto-init
 ```
 
-The recommended entry point for a new deployment. The wizard can generate or keep `config.toml`, synchronize test data, generate and start Compose services, initialize database records and vector indexes, and configure AI providers, models, and system roles.
+The recommended entry point for new deployments. It walks through `config.toml` creation and port checks, copies bundled deployment presets (`presets/skills/` and `presets/sql/`), starts Compose services, prepares database tables, configures embedding and chat models, and imports system presets and optional test data.
 
-It waits for PostgreSQL, RustFS, and Milvus, but it does not start the long-running API server, workflow worker, or agent worker. See [Automatic Initialization](/docs/configuration/initialization) for every prompt, accepted value, port handling, and rerun behavior.
+It waits for PostgreSQL, RustFS, and Milvus to become healthy, while leaving the long-running backend processes for you to start separately. See <DynamicLink href="/[lang]/docs/configuration/initialization">Automatic Initialization</DynamicLink> for details.
 
 ---
 
 ## `api` — Start the API server
 
 ```bash
-uv run bioflow-ai api
+uv run bioflow-ai api [OPTIONS]
 ```
 
-Starts the FastAPI application with Uvicorn. The server listens on the host and port defined in `config.toml` (`[network]`), defaulting to `0.0.0.0:8000`.
+Starts the FastAPI application with Uvicorn (including the built-in workflow dispatcher). It binds to the host and port configured under `[network]` in `config.toml` (default `0.0.0.0:8000`).
 
-Keep this process running in a dedicated terminal or manage it with a process supervisor (systemd, supervisord, etc.).
+| Option | Default | Description |
+| --- | --- | --- |
+| `--log` | `false` | Enable request body logging middleware for debugging |
+
+Keep this process running in a dedicated terminal or manage it with a supervisor such as `systemd` or `supervisord`.
 
 ---
 
-## `worker` — Start the Celery worker
+## `execution-worker` — Start the shared execution worker
 
 ```bash
-uv run bioflow-ai worker
+uv run bioflow-ai execution-worker [OPTIONS]
 ```
 
-Starts the Celery worker that picks up and executes workflow tasks. The worker connects to RabbitMQ (broker) and Redis (backend) as configured under `[celery]` in `config.toml`.
+Starts the shared Celery worker that executes DAG workflow nodes and resource preparation tasks. It connects to RabbitMQ (broker) and Redis (backend) configured under `[celery]` in `config.toml`.
 
-The API server and the worker must both be running for workflow execution to work.
+| Option | Default | Description |
+| --- | --- | --- |
+| `--concurrency` | `4` | Number of tasks that can run concurrently (minimum `1`) |
 
 ---
 
@@ -65,13 +71,13 @@ The API server and the worker must both be running for workflow execution to wor
 uv run bioflow-ai agent-worker [OPTIONS]
 ```
 
-Starts the isolated Celery worker for Web agent runs. It uses a dedicated queue so agent runs do not occupy the regular workflow worker.
+Starts the isolated Celery worker for Web AI agent runs. It consumes a dedicated queue so agent runs do not block regular workflow execution.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--concurrency` | `1` | Number of agent runs that can execute concurrently |
+| `--concurrency` | `1` | Number of agent runs that can execute concurrently (minimum `1`) |
 
-Keep the API server, workflow worker, and agent worker running for the complete platform experience.
+Keep `api`, `execution-worker`, and `agent-worker` running together for the full platform experience.
 
 ---
 
@@ -87,17 +93,15 @@ uv run bioflow-ai init <subcommand>
 uv run bioflow-ai init system-init
 ```
 
-Full one-time initialization. Runs the following steps in order:
+Runs full one-time data initialization in order:
 
-1. Prompts for the first administrator account (skipped if any user already exists)
-2. Imports container image records from `presets/images.parquet`
-3. Imports tool documentation from `presets/tool_docs.parquet`
-4. Imports tool node definitions from `presets/tools.parquet`
-5. Rebuilds all Milvus vector indexes
+1. Prompts for the initial administrator account (skipped if any user already exists)
+2. Imports container image records (`presets/images.parquet`)
+3. Imports tool documentation (`presets/tool_docs.parquet`)
+4. Imports tool node definitions (`presets/tools.parquet`) and tool memories
+5. Rebuilds all Milvus vector indexes (including auxiliary nodes)
 
-If a preset file is not found locally it is downloaded automatically from the project's Hugging Face bucket.
-
-Run this **once** after a fresh installation. See [`init-db`](#init-db) and [`rebuild-index`](#rebuild-index) for incremental updates.
+Missing preset files are downloaded automatically from the project's Hugging Face bucket. For incremental updates, use [`init-db`](#init-db) and [`rebuild-index`](#rebuild-index).
 
 ---
 
@@ -107,7 +111,7 @@ Run this **once** after a fresh installation. See [`init-db`](#init-db) and [`re
 uv run bioflow-ai init create-admin
 ```
 
-If the user table is empty, interactively prompts for the first administrator email, username, and final password. It exits without changing anything when users already exist. No default credentials are created.
+Interactively creates the first administrator account (email, username, and password) when the user table is empty. If users already exist, it exits without making changes.
 
 ---
 
@@ -117,18 +121,18 @@ If the user table is empty, interactively prompts for the first administrator em
 uv run bioflow-ai init init-db [OPTIONS]
 ```
 
-Imports preset data records into the database and rebuilds the corresponding Milvus vector indexes.
+Imports preset records into the database and rebuilds the corresponding Milvus vector indexes.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `-d, --databases` | `all` | Target dataset: `all`, `image`, `tool`, or `doc`. |
-| `--drop-old` | `false` | Drop existing records before importing. Without this flag, new records are appended. |
+| `-d, --databases` | `all` | Target dataset: `all`, `image`, `doc`, `tool`, or `tool-memory`. |
+| `--drop-old` | `false` | Drop existing records before importing; otherwise appends new records. |
 
 ```bash
-# Re-import everything, replacing existing records
+# Re-import all preset data, replacing existing records
 uv run bioflow-ai init init-db --drop-old
 
-# Re-import tool definitions only, leaving images and docs untouched
+# Re-import tool definitions only
 uv run bioflow-ai init init-db -d tool --drop-old
 ```
 
@@ -140,7 +144,7 @@ uv run bioflow-ai init init-db -d tool --drop-old
 uv run bioflow-ai init rebuild-index [OPTIONS]
 ```
 
-Drops and rebuilds Milvus vector indexes from current database contents, without touching the relational database records.
+Drops and rebuilds Milvus vector indexes from current database records without modifying relational tables.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -154,4 +158,4 @@ uv run bioflow-ai init rebuild-index
 uv run bioflow-ai init rebuild-index -c tool
 ```
 
-Use this after manually editing tool or image records, or to recover from a corrupted vector index.
+Use this after changing the embedding model, manually editing tool or image records, or recovering a damaged vector index.

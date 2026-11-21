@@ -3,9 +3,9 @@ title: 基础设施服务
 description: 配置 PostgreSQL、Redis、RabbitMQ、对象存储和 Milvus
 ---
 
-以下服务均由项目根目录的 `docker-compose.yml` 管理。`auto-init` 会根据 Docker 或 Podman 模板生成该文件，并使宿主机端口与 `config.toml` 保持一致。默认本地部署无需手动修改连接地址。
+以下服务均由部署目录中的 `docker-compose.yml` 管理。`auto-init` 会根据内置的 Docker 或 Podman 模板生成该文件，并确保宿主机端口与 `config.toml` 一致。默认本地部署无需手动修改连接地址。
 
-仅当您需要修改密码、解决端口冲突，或用外部服务替换内置服务时，才需要继续阅读。
+只有在需要修改密码、排查端口冲突，或将内置服务替换为外部实例时，才需要调整本页中的配置。
 
 <Callout type="warn">
   手动修改端口或凭据时，`config.toml` 和 `docker-compose.yml` 必须保持同步。新安装优先使用 `uv run bioflow-ai auto-init` 自动处理端口冲突。

@@ -3,9 +3,9 @@ title: Infrastructure Services
 description: Configure PostgreSQL, Redis, RabbitMQ, object storage, and Milvus
 ---
 
-The services below are managed by `docker-compose.yml` in the project root. `auto-init` generates this file from the Docker or Podman template and keeps its host ports aligned with `config.toml`. A default local deployment needs no manual connection changes.
+The services below are managed by `docker-compose.yml` in your deployment directory. `auto-init` generates this file from the bundled Docker or Podman template and keeps its host ports aligned with `config.toml`, so a standard local deployment requires no manual changes.
 
-Only read on if you need to change a password, resolve a port conflict, or replace a bundled service with an external one.
+Read on if you need to change passwords, resolve port conflicts, or connect to external service instances.
 
 <Callout type="warn">
   Keep `config.toml` and `docker-compose.yml` aligned when changing ports or credentials manually. For a new installation, prefer `uv run bioflow-ai auto-init` so port conflicts are handled automatically.

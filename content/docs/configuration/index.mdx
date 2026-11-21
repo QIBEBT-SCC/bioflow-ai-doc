@@ -3,13 +3,13 @@ title: Configuration Overview
 description: The actual config.toml structure, defaults, and override mechanisms
 ---
 
-BioFlowAI reads `config.toml` from the project root. Generate a complete configuration for a new deployment with:
+BioFlow AI reads `config.toml` from your deployment directory. For a new deployment, run the interactive wizard to generate a complete configuration:
 
 ```bash
 uv run bioflow-ai auto-init
 ```
 
-Without `config.toml`, the API, worker, and management commands that depend on global settings do not continue. See [Automatic Initialization](/docs/configuration/initialization) for the wizard workflow and prompt reference.
+Without `config.toml`, the API, workers, and management commands that depend on global settings will not start. See <DynamicLink href="/[lang]/docs/configuration/initialization">Automatic Initialization</DynamicLink> for every stage and prompt.
 
 <Cards>
   <Card title="Automatic Initialization" href="/docs/configuration/initialization" description="Review every prompt, default, and initialization stage" />
@@ -98,7 +98,7 @@ test_data_path = "./testdata"
 | `bio_db_path` | Bioinformatics database directory. |
 | `test_data_path` | Destination for test data downloaded by automatic initialisation. |
 
-Relative paths are resolved from the project directory where the command is started. See [Infrastructure Services](/docs/configuration/infrastructure) for S3/RustFS settings.
+Relative paths are resolved from the deployment directory where the command is run. See <DynamicLink href="/[lang]/docs/configuration/infrastructure">Infrastructure Services</DynamicLink> for S3/RustFS settings.
 
 ## Task resources `[persistent.resource]`
 

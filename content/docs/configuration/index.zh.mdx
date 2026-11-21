@@ -3,13 +3,13 @@ title: 配置概览
 description: config.toml 的实际配置结构、默认值和覆盖方式
 ---
 
-BioFlowAI 从项目根目录读取 `config.toml`。新部署请使用向导生成完整配置：
+BioFlow AI 从当前部署目录读取 `config.toml`。新部署请直接运行初始化向导生成完整配置：
 
 ```bash
 uv run bioflow-ai auto-init
 ```
 
-没有 `config.toml` 时，API、Worker 和依赖全局配置的管理命令不会继续启动。向导流程及各项英文 TUI 提示说明见[自动初始化](/docs/configuration/initialization)。
+未检测到 `config.toml` 时，API、Worker 及依赖全局配置的管理命令不会启动。各阶段说明与终端提示对照见 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
 
 <Cards>
   <Card title="自动初始化" href="/docs/configuration/initialization" description="查看各项提示、默认值和初始化阶段" />
@@ -98,7 +98,7 @@ test_data_path = "./testdata"
 | `bio_db_path` | 生物信息学数据库目录。 |
 | `test_data_path` | 自动初始化测试数据的目标目录。 |
 
-相对路径以启动命令时的当前项目目录为基准。S3/RustFS 配置见[基础设施服务](/docs/configuration/infrastructure)。
+相对路径以启动命令时的当前部署目录为基准。S3/RustFS 配置见 <DynamicLink href="/[lang]/docs/configuration/infrastructure">基础设施服务</DynamicLink>。
 
 ## 任务资源 `[persistent.resource]`
 

@@ -1,17 +1,17 @@
 ---
 title: Using Podman
-description: Configure Podman with the automatic initialization wizard
+description: Deploy BioFlow AI and run containerized analysis tools with Podman
 ---
 
-BioFlowAI can use Podman for project dependencies and the Podman API for bioinformatics tool containers. The repository includes a dedicated `deploy/podman/docker-compose.yml` template, so the Docker template does not need manual edits.
+BioFlow AI natively supports Podman for infrastructure services and the Podman API for bioinformatics tool containers. The package bundles a dedicated Podman Compose template that `auto-init` applies automatically—no manual template edits needed.
 
 <Callout type="info">
-  This page primarily covers rootless Podman on Linux. Podman on macOS and Windows usually runs through Podman machine, where host networking and mount paths may differ.
+  This guide targets rootless Podman on Linux. On macOS and Windows, Podman typically runs inside a Podman machine, where host networking and mount paths may differ.
 </Callout>
 
 ## Install Podman and Compose
 
-Install Podman and a Compose provider for `podman compose`. Distributions may also package `podman-compose` directly:
+Install Podman along with a Compose provider for `podman compose` (most Linux distributions ship `podman-compose` directly):
 
 ```bash tab="Ubuntu / Debian"
 sudo apt update
@@ -26,65 +26,70 @@ sudo dnf install -y podman podman-compose
 sudo pacman -S podman podman-compose
 ```
 
-Verify the commands:
+Verify the installation:
 
 ```bash
 podman --version
 podman compose version
 ```
 
-`auto-init` prefers `podman compose`; when it is unavailable, the wizard automatically tries `podman-compose`.
+`auto-init` prefers `podman compose` and automatically falls back to `podman-compose` if needed.
 
-## Install the optional Python dependency
+## Install BioFlow AI with the Podman extra
 
-```bash
+Include `--extra podman` so the backend can communicate with the Podman API to launch tool containers:
+
+```bash tab="Standard install (recommended)"
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add --extra podman bioflow-ai
+```
+
+```bash tab="From source"
 uv sync --extra podman
 ```
 
-This dependency lets the backend create and run tool containers through the Podman API.
-
 ## Start the Podman socket
 
-For rootless Podman with systemd, use the user socket:
+For rootless Podman with systemd, enable the user socket:
 
 ```bash
 systemctl --user enable --now podman.socket
 ```
 
-Verify it:
+Verify that the socket is active:
 
 ```bash
 podman info
 ls /run/user/$(id -u)/podman/podman.sock
 ```
 
-Without a systemd user service, start it for the current session:
+If systemd user services are unavailable, start the socket for the current session:
 
 ```bash
 podman system service --time=0 unix:///run/user/$(id -u)/podman/podman.sock
 ```
 
 <Callout type="warn">
-  Run the backend and the Podman socket as the same user. A backend managed by systemd must also retain the correct `XDG_RUNTIME_DIR`.
+  Run the backend processes and the Podman socket as the same user. When managing the backend with systemd, ensure `XDG_RUNTIME_DIR` is preserved.
 </Callout>
 
-## Run initialization
+## Run automatic initialization
+
+From your deployment directory:
 
 ```bash
 uv run bioflow-ai auto-init
 ```
 
-Choose `podman` at `Container runtime`. The wizard then:
+Select `podman` at the `Container runtime` prompt. The wizard will:
 
-1. Writes `container = "podman"` to `config.toml`.
-2. Generates the root `docker-compose.yml` from `deploy/podman/docker-compose.yml`.
-3. Synchronises ports and the Web UI backend URL.
-4. Starts services with the available Podman Compose command.
-5. Waits for PostgreSQL, RustFS, and Milvus.
+1. Write `container = "podman"` to `config.toml`.
+2. Generate `docker-compose.yml` from the bundled Podman template and synchronize ports and the Web UI backend URL.
+3. Run `milvus-volume-init` and `rustfs-volume-init` using `--profile volume-init` to set up volume ownership before starting the long-running services.
+4. Wait for PostgreSQL, RustFS, and Milvus to pass health checks, then proceed to database preparation, model configuration, and preset data import.
 
-Do not apply the manual `security_opt` or `host.docker.internal` replacements described by older documentation; the Podman template now owns those runtime differences.
-
-## Daily commands
+## Everyday commands
 
 ```bash
 podman compose ps
@@ -92,7 +97,7 @@ podman compose logs -f standalone
 podman compose up -d
 ```
 
-If the wizard reported a fallback to `podman-compose`, replace `podman compose` with `podman-compose` in these commands.
+If the wizard fell back to `podman-compose`, replace `podman compose` with `podman-compose` in the commands above.
 
 ## Troubleshooting
 
@@ -104,23 +109,21 @@ echo "$XDG_RUNTIME_DIR"
 ls -l /run/user/$(id -u)/podman/podman.sock
 ```
 
-Confirm that the user running the API and worker can access the socket.
+Make sure the user running the API and workers has access to the socket.
 
 ### Compose is unavailable
 
-Check both supported forms:
+Check both supported commands (only one needs to work):
 
 ```bash
 podman compose version
 podman-compose --version
 ```
 
-Only one needs to be available.
-
 ### Web UI cannot reach the API
 
-Confirm that FastAPI was started manually and that `[network].host` is `0.0.0.0`. If the API port was changed manually after initialization, synchronize the Web UI `BACKEND_API_URL` in `docker-compose.yml`.
+Confirm that `uv run bioflow-ai api` is running in your deployment directory and that `[network].host` is set to `0.0.0.0`. If you changed the API port manually after initialization, update `BACKEND_API_URL` for `web-ui` in `docker-compose.yml` to match.
 
-## Switch back to Docker
+## Switching back to Docker
 
-Run `auto-init` again and choose `docker` at `Container runtime`, or change `[docker].container` to `docker`, rerun the wizard, and keep the existing configuration. The wizard regenerates Compose from the Docker template.
+Rerun `uv run bioflow-ai auto-init` and choose `docker` at `Container runtime`, or set `[docker].container = "docker"` in `config.toml` and rerun the wizard while keeping the existing configuration. The wizard will regenerate `docker-compose.yml` from the Docker template.

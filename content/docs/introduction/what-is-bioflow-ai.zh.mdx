@@ -1,83 +1,76 @@
 ---
-title: 什么是 BioFlowAI
-description: BioFlowAI — 基于图的智能生物信息学分析平台
+title: 什么是 BioFlow AI
+description: 基于图结构与 AI 智能体的生物信息学分析平台
 icon: CircleQuestionMark
 ---
 
-## 什么是 BioFlowAI？
+## 简介
 
-BioFlowAI 是一个智能生物信息学工作流平台，帮助研究人员设计、执行和监控复杂的生物数据分析流程，而无需编写代码。它围绕**可视化节点式编辑器**构建，结合了容器化工具执行、AI 驱动的工作流设计，以及支持多用户协作的环境。
+BioFlow AI 是一个图驱动的智能生物信息学分析平台。它将分析工具、数据资源与计算任务组织为可视化节点工作流，并内置 AI 智能体协助完成样本管理、流程搭建、运行排障与工具配置，帮助研究者把精力集中在科学问题本身，而不是繁琐的环境配置与脚本拼接上。
 
-无论您是在处理 RNA-seq reads、比对基因组，还是复现已发表的分析，BioFlowAI 都提供了从原始测序数据到可解释结果所需的基础设施。
-
-## 核心功能
+## 核心能力
 
 ### 可视化工作流编辑器
 
-工作流通过拖拽式画布（React Flow）构建为**有向无环图（DAG）**。图中的每个节点代表分析中的一个步骤，可以是生物信息学工具、数据资源、文件操作或自定义脚本。节点之间的边定义数据依赖关系，并决定执行顺序。
+工作流在拖拽式画布（React Flow）上以**有向无环图（DAG）**的形式组织。每个节点对应分析中的一个步骤，节点间的连线明确表示数据流向与执行顺序。
 
 支持的节点类型：
 
 | 类型 | 说明 |
 | --- | --- |
-| **Tool** | 在容器内执行的生物信息学工具 |
-| **Resource** | 输入数据：样本文件、参考基因组、数据库 |
-| **Processor** | 内置文件操作（复制、压缩等） |
-| **Code** | 用户定义的 Bash 脚本 |
-| **Value** | 内联字符串常量 |
+| **Tool** | 在容器中运行的生物信息学工具 |
+| **Resource** | 输入数据：样本文件、参考基因组与数据库 |
+| **Processor** | 内置文件与数据处理操作（复制、压缩、整理等） |
+| **Code** | 自定义脚本节点 |
+| **Value** | 内联参数与常量值 |
 
-### AI 驱动的工作流设计
+### AI 辅助工作流设计
 
-BioFlowAI 内置 LLM agent 系统，可帮助自动设计工作流。当前支持三种模式：
+内置基于 LangGraph 的多智能体系统，支持多种协作方式：
 
-- **Autonomous Design** — 使用自然语言描述您的分析目标；AI 会提出并构建完整工作流。
-- **Tool Expansion** — 指定您想使用的工具；AI 会构建其周边流程（QC、比对、下游步骤）。
-- **Literature Reproduction** — 上传论文；AI 会提取方法部分并重建分析工作流。
+- **从需求构建**：用自然语言描述分析目标，由智能体规划步骤并生成可编辑的工作流。
+- **围绕工具扩展**：指定核心分析工具，自动补齐质控、比对与下游分析等上下游环节。
+- **文献方法复现**：上传参考论文，提取方法学流程并还原为可执行的工作流。
 
-该 agent 会搜索工具知识库（由 Milvus 向量搜索提供支持）和 Web，以识别合适的工具、版本和参数。
+智能体会结合 Milvus 向量知识库与外部检索，定位合适的工具、容器镜像与参数组合，并协助诊断和修复运行错误。
 
 ### 容器化工具执行
 
-每个工具都在隔离的 **Docker 或 Podman 容器**中运行。这意味着：
+每个分析工具都在独立的 **Docker 或 Podman 容器**中运行：
 
-- 工具之间不会发生依赖冲突
-- 可在不同环境中实现可复现执行
-- 支持 GPU passthrough 以加速任务
+- 彻底隔离不同工具间的软件依赖冲突
+- 保证跨机器、跨环境的结果可复现
+- 支持 GPU 透传以加速计算密集型任务
 
-输入和输出文件路径会自动解析，挂载冲突也会被透明处理。
+平台会自动解析输入输出路径并处理挂载映射，无需手动编写容器运行命令。
 
-### 灵活的 LLM 后端
+### 多模型提供商与角色分配
 
-BioFlowAI 通过统一的抽象层支持多个 LLM 提供商。每个提供商都可以分配给特定角色：
+平台通过统一模型层支持 DeepSeek、OpenAI 以及任意 OpenAI 兼容服务（包括本地部署的模型端点），并按任务场景将模型分配到不同角色：
 
 | 角色 | 用途 |
 | --- | --- |
-| `AGENT` | 工作流设计与规划 |
-| `CHAT` | 通用用户交互 |
-| `CODING` | 脚本生成 |
-| `VISION` | 图像分析 |
-| `LONG_CONTEXT` | 长文档分析 |
+| `AGENT` | 工作流设计与智能体规划 |
+| `CHAT` | 日常对话交互 |
+| `CODING` | 代码与脚本生成 |
+| `SIMPLE` | 轻量级辅助任务 |
+| `VISION` | 图像与图表分析 |
+| `LONG_CONTEXT` | 长文本与文献处理 |
 | `HIGH_PERFORMANCE` | 复杂推理任务 |
 
-支持的提供商：**Anthropic (Claude)**、**OpenAI (GPT)**、**Google (Gemini)**、**DeepSeek**。
+### 项目、样本与实时监控
 
-### 项目与样本管理
+平台围绕三个核心概念组织分析任务：
 
-BioFlowAI 围绕三个概念组织工作：
+- **项目（Project）**：归集相关的样本数据与工作流运行记录。
+- **样本（Sample）**：单份生物数据集（如测序 reads、质谱或图像数据）。
+- **工作流（Workflow）**：可复用的图模板，可导入到任意项目中使用。
 
-- **Projects** — 对相关样本和工作流运行进行分组。
-- **Samples** — 单个生物数据集（测序 reads、质谱、图像等）。
-- **Workflows** — 可复用的图模板，可导入任意项目。
+对包含 N 个样本的项目发起运行时，系统会为每个样本生成独立的 **RunInstance**，通过 Redis 实时追踪每个 **TaskInstance** 的状态（`pending`、`running`、`success`、`failed`）、日志和输出文件，并支持对失败节点单独重试。
 
-在包含 N 个样本的项目上运行工作流时，会创建 N 个独立的 **RunInstances**，并分别进行跟踪。
+### 工具知识库
 
-### 实时监控
-
-任务进度会记录在 Redis 中，并通过 API 暴露。每个 **TaskInstance** 都会报告其当前状态（`pending`、`running`、`success`、`failed`）、日志和输出文件位置。失败的任务可以单独重试。
-
-### 知识库
-
-向量存储（Milvus）会索引工具文档、参数说明和使用示例。这为 AI agent 的工具发现提供支持，也支持 UI 中基于搜索辅助的参数填写。
+向量数据库（Milvus）对内置工具文档、容器镜像与使用经验建立索引，既服务于 AI 智能体的工具检索，也能在工作流编辑过程中辅助参数配置。
 
 ## 架构概览
 
@@ -93,14 +86,14 @@ BioFlowAI 围绕三个概念组织工作：
 └──────┬────────────────────────────────┬─────────────┘
        │ Celery tasks                   │ LangGraph agents
 ┌──────▼──────────┐           ┌─────────▼─────────────┐
-│  Task Workers   │           │     LLM Agent System   │
+│Execution Workers│           │     Agent Workers      │
 │ (Docker/Podman) │           │  (Workflow Designer,   │
 │                 │           │   Tool Creator, etc.)  │
 └──────┬──────────┘           └───────────────────────┘
        │
 ┌──────▼─────────────────────────────────────────────┐
 │              Infrastructure                         │
-│  PostgreSQL · Redis · RabbitMQ · Milvus · MinIO     │
+│  PostgreSQL · Redis · RabbitMQ · Milvus · RustFS    │
 └────────────────────────────────────────────────────┘
 ```
 
@@ -108,18 +101,18 @@ BioFlowAI 围绕三个概念组织工作：
 
 | 层级 | 技术 |
 | --- | --- |
-| Backend | FastAPI, Python 3.12+, SQLModel |
-| Task Queue | Celery, RabbitMQ |
-| Database | PostgreSQL |
-| Cache / State | Redis |
-| Vector Store | Milvus |
-| Object Storage | MinIO / RustFS (S3-compatible) |
-| Containers | Docker / Podman |
-| AI Framework | LangChain, LangGraph |
-| Package Manager | uv |
+| 后端 | FastAPI, Python 3.13+, SQLModel |
+| 任务队列 | Celery, RabbitMQ |
+| 关系型数据库 | PostgreSQL |
+| 缓存与状态 | Redis |
+| 向量数据库 | Milvus |
+| 对象存储 | RustFS / S3 兼容存储 |
+| 容器运行时 | Docker / Podman |
+| AI 框架 | LangChain, LangGraph |
+| 包管理 | uv |
 
-## 后续步骤
+## 下一步
 
 <Cards>
-  <Card title="快速开始" href="/docs/introduction/quick-start" description="使用 Docker Compose 部署 BioFlowAI" />
+  <Card title="快速开始" href="/zh/docs/introduction/quick-start" description="安装 BioFlow AI 并通过自动初始化向导完成本地部署" />
 </Cards>
