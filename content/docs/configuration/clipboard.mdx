@@ -3,9 +3,9 @@ title: Clipboard Access and HTTPS
 description: Fix clipboard access when the remote Web UI is served over HTTP
 ---
 
-Clipboard features work when the Web UI is opened at `http://localhost:3000`, including copying an image reference and importing an image from the clipboard. After deploying the Web UI to another server, opening it at `http://server-address:port` may result in a “clipboard access is not supported” message.
+When accessing the Web UI locally at `http://localhost:3000`, copying image references and importing from the clipboard work out of the box. After deploying to a remote server and opening `http://server-address:port`, however, the browser may report that clipboard access is not supported.
 
-This is normally not a browser version, Docker, or BioFlow AI configuration error. The asynchronous Clipboard API is available only in a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts). Browsers treat HTTPS as secure and provide a development exception for `localhost` on the same device; an ordinary remote HTTP origin is not a secure context.
+This is a browser security restriction rather than a BioFlow AI configuration issue: the asynchronous Clipboard API is only available in a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts). HTTPS and local `localhost` are treated as secure contexts, whereas remote plain HTTP origins are not.
 
 Check the current page in the browser developer console:
 

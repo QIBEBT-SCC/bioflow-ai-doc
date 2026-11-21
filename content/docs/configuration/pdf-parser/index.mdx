@@ -1,11 +1,14 @@
 ---
 title: PDF Parser
-description: Configure local PDF parsing or a self-hosted Open MinerU service for AI agents
+description: Configure local PDF parsing or a self-hosted Open MinerU service for reading research papers
 ---
 
-The PDF parser converts papers to Markdown before writing them to the knowledge base. The default `local` engine uses [firecrawl-anydoc](https://github.com/firecrawl/anydoc) on the application host and requires no parser service or API key. The `open_mineru` engine calls a self-hosted MinerU service and also extracts images.
+The PDF parser converts uploaded papers into Markdown and indexes them in the knowledge base so AI agents can search and read the full text. Two engines are available at runtime:
 
-Both engines write parsing artifacts to a temporary directory. The shared storage flow uploads the original PDF, Markdown, and any extracted images to S3, writes the content to the knowledge base, and cleans up the temporary files. Agents read the Markdown from S3.
+- **`local` (default)**: Uses [firecrawl-anydoc](https://github.com/firecrawl/anydoc) locally to parse text-based PDFs with no external service or API key required.
+- **`open_mineru`**: Calls a self-hosted MinerU service with OCR and figure extraction, suited for scanned pages and complex layouts.
+
+After parsing, the original PDF, generated Markdown, and any extracted images are stored in S3/RustFS and indexed into the knowledge base automatically.
 
 ```toml
 [pdf_parser]
@@ -15,16 +18,16 @@ batch_size = 5
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `engine` | `local` | Use `local` for text-based PDFs or `open_mineru` for a self-hosted parser. |
-| `batch_size` | `5` | Batch size when inserting document chunks into the knowledge base. |
-| `open_mineru.api_url` | `http://localhost:8000` | Open MinerU API root. |
-| `open_mineru.timeout` | `600` | Request timeout in seconds. |
+| `engine` | `local` | Use `local` for text-based PDFs, or `open_mineru` when OCR or image extraction is needed |
+| `batch_size` | `5` | Batch size when writing document chunks into the knowledge base |
+| `open_mineru.api_url` | `http://localhost:8000` | Open MinerU API root URL |
+| `open_mineru.timeout` | `600` | Request timeout in seconds |
 
 <Callout type="warn">
-  `local` does not perform OCR or extract standalone image files. A PDF containing scanned pages fails with a message suggesting `open_mineru`; it is never sent to Firecrawl's hosted OCR service. The configuration still accepts `mineru`, `doc2x`, and `grobid`, but those engines are not implemented by the runtime dispatcher.
+  The `local` engine runs strictly offline without OCR and never sends documents to a cloud service. PDFs with scanned pages will fail and suggest switching to `open_mineru`. While `mineru`, `doc2x`, and `grobid` are reserved in configuration, only `local` and `open_mineru` are active in the current runtime.
 </Callout>
 
 <Cards>
-  <Card title="Local" href="/docs/configuration/pdf-parser/local" description="Parse text-based PDFs locally with no parser service" />
-  <Card title="Open MinerU" href="/docs/configuration/pdf-parser/open-mineru" description="Configure a self-hosted PDF parsing API" />
+  <Card title="Local" href="/docs/configuration/pdf-parser/local" description="Parse text-based PDFs locally with zero external dependencies" />
+  <Card title="Open MinerU" href="/docs/configuration/pdf-parser/open-mineru" description="Deploy a self-hosted MinerU service for OCR and image extraction" />
 </Cards>

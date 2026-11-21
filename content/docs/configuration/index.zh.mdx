@@ -12,22 +12,22 @@ uv run bioflow-ai auto-init
 未检测到 `config.toml` 时，API、Worker 及依赖全局配置的管理命令不会启动。各阶段说明与终端提示对照见 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
 
 <Cards>
-  <Card title="自动初始化" href="/docs/configuration/initialization" description="查看各项提示、默认值和初始化阶段" />
-  <Card title="基础设施服务" href="/docs/configuration/infrastructure" description="PostgreSQL、Redis、RabbitMQ、RustFS 和 Milvus" />
-  <Card title="PDF 解析器" href="/docs/configuration/pdf-parser" description="配置本地 PDF 解析器或 Open MinerU 服务" />
-  <Card title="知识库" href="/docs/configuration/knowledge-base" description="配置 Milvus 和嵌入模型 API" />
+  <Card title="自动初始化" href="/zh/docs/configuration/initialization" description="查看各项提示、默认值和初始化阶段" />
+  <Card title="基础设施服务" href="/zh/docs/configuration/infrastructure" description="PostgreSQL、Redis、RabbitMQ、RustFS 和 Milvus" />
+  <Card title="PDF 解析器" href="/zh/docs/configuration/pdf-parser" description="配置本地 PDF 解析器或 Open MinerU 服务" />
+  <Card title="知识库" href="/zh/docs/configuration/knowledge-base" description="配置 Milvus 和嵌入模型 API" />
 </Cards>
 
 ## 配置来源优先级
 
-配置优先级从高到低为：环境变量、`.env`、`config.toml`、文件密钥、代码默认值。嵌套环境变量使用双下划线分隔，例如：
+配置按以下优先级生效（从高到低）：环境变量、`.env`、`config.toml`、文件密钥、代码默认值。嵌套环境变量使用双下划线分隔，例如：
 
 ```bash
 NETWORK__PORT=8100
 PERSISTENT__DATABASE__DB_URL='postgresql+psycopg://user:pass@host:5432/db'
 ```
 
-字段名在 TOML 中使用小写。未知字段会被忽略，因此升级后应对照本页删除已经废弃的配置。
+TOML 中的字段名统一使用小写，未识别的字段会被自动忽略。
 
 ## 安全 `[security]`
 
@@ -55,7 +55,7 @@ cookie_samesite = "lax"
 | `cookie_domain` | 未设置 | 可选的 Cookie 域名。 |
 | `cookie_samesite` | `lax` | 可选 `lax`、`strict` 或 `none`。 |
 
-`auto-init` 会生成并持久化随机 `secret_key`，无需手动填写。旧 JWT 字段会被忽略。生产环境必须使用 HTTPS 并设置 `cookie_secure = true`；`SameSite=None` 也要求安全 Cookie。请勿把生产配置和密钥提交到版本库。参见[登录、会话与角色](/docs/configuration/authentication)。
+`auto-init` 会自动生成并写入随机的 `secret_key`，无需手动设置。生产环境务必使用 HTTPS 并开启 `cookie_secure = true`（`SameSite=None` 同样依赖安全 Cookie），且不要将生产配置或密钥提交到代码仓库。更多说明见 <DynamicLink href="/[lang]/docs/configuration/authentication">登录、会话与角色</DynamicLink>。
 
 ## 网络 `[network]`
 
@@ -168,4 +168,4 @@ turn_timeout_seconds = 900
 worker_stale_seconds = 60
 ```
 
-分别控制临时会话有效期、单轮执行及排队超时、执行任务的心跳超时。模型使用 LLM 管理页分配的 Coding 角色。参见[内置代码助手](/docs/configuration/code-editing)。
+分别控制临时会话有效期、单轮执行及排队超时、执行任务的心跳超时。模型使用 LLM 管理页分配的 Coding 角色，详见 <DynamicLink href="/[lang]/docs/configuration/code-editing">内置代码助手</DynamicLink>。

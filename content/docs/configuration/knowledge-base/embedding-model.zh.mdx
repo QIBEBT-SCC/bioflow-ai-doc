@@ -1,9 +1,9 @@
 ---
 title: 嵌入模型
-description: 配置远程或自托管的 OpenAI-compatible 嵌入 API
+description: 配置云端托管或自托管的 OpenAI 兼容 Embedding API
 ---
 
-BioFlowAI 通过 OpenAI-compatible `/embeddings` API 生成向量。托管 API 和自托管服务使用相同配置：
+BioFlow AI 通过标准的 OpenAI 兼容 `/embeddings` 接口生成向量，云端托管服务与本地自托管服务均采用同一套配置格式：
 
 ```toml
 [knowledge_base]
@@ -12,15 +12,15 @@ base_url = "https://api.siliconflow.cn/v1/"
 api_key = "YOUR_API_KEY"
 ```
 
-| Key | 说明 |
+| 配置项 | 说明 |
 | --- | --- |
-| `embedding_model` | API 接受的模型名称。 |
-| `base_url` | OpenAI-compatible API 根地址，通常以 `/v1/` 结尾。 |
-| `api_key` | Provider API key；不鉴权的本地服务可使用空值或服务要求的占位值。 |
+| `embedding_model` | 服务端接受的模型名称 |
+| `base_url` | OpenAI 兼容 API 根地址，通常以 `/v1/` 结尾 |
+| `api_key` | 访问密钥；无鉴权的本地服务可留空或按服务要求填写占位符（如 `EMPTY`） |
 
-## 自托管示例
+## 自托管示例（vLLM）
 
-例如，使用 vLLM 提供嵌入端点：
+使用 vLLM 在本地启动 Embedding 服务：
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 vllm serve Qwen/Qwen3-Embedding-4B \
@@ -31,7 +31,7 @@ CUDA_VISIBLE_DEVICES=0 vllm serve Qwen/Qwen3-Embedding-4B \
   --trust-remote-code
 ```
 
-然后修改 BioFlowAI：
+随后在 `config.toml` 中指向本地端点：
 
 ```toml
 [knowledge_base]
@@ -40,7 +40,9 @@ base_url = "http://127.0.0.1:5000/v1/"
 api_key = "EMPTY"
 ```
 
-修改嵌入模型后，现有 Milvus 向量与新模型不兼容。请重建索引：
+<Callout type="warn">
+  更换 Embedding 模型后，Milvus 中原有的向量维度或语义空间将不再兼容，请立即执行以下命令重建索引：
+</Callout>
 
 ```bash
 uv run bioflow-ai init rebuild-index

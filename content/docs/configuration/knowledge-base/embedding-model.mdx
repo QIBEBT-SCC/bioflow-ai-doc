@@ -3,7 +3,7 @@ title: Embedding Model
 description: Configure a hosted or self-hosted OpenAI-compatible embedding API
 ---
 
-BioFlowAI generates vectors through an OpenAI-compatible `/embeddings` API. Hosted APIs and self-hosted services use the same configuration:
+BioFlow AI generates vectors through a standard OpenAI-compatible `/embeddings` endpoint. Hosted APIs and self-hosted deployments share the same configuration format:
 
 ```toml
 [knowledge_base]
@@ -14,13 +14,13 @@ api_key = "YOUR_API_KEY"
 
 | Key | Description |
 | --- | --- |
-| `embedding_model` | Model name accepted by the API. |
-| `base_url` | OpenAI-compatible API root, usually ending in `/v1/`. |
-| `api_key` | Provider API key; an unauthenticated local service may accept an empty value or require a placeholder. |
+| `embedding_model` | Model ID accepted by the endpoint |
+| `base_url` | OpenAI-compatible API root URL, typically ending with `/v1/` |
+| `api_key` | API key; for unauthenticated local services, leave blank or use a placeholder such as `EMPTY` |
 
-## Self-hosted example
+## Self-hosted example (vLLM)
 
-For example, expose an embedding endpoint with vLLM:
+Start a local embedding service with vLLM:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 vllm serve Qwen/Qwen3-Embedding-4B \
@@ -31,7 +31,7 @@ CUDA_VISIBLE_DEVICES=0 vllm serve Qwen/Qwen3-Embedding-4B \
   --trust-remote-code
 ```
 
-Then update BioFlowAI:
+Then point `config.toml` to your local endpoint:
 
 ```toml
 [knowledge_base]
@@ -40,7 +40,9 @@ base_url = "http://127.0.0.1:5000/v1/"
 api_key = "EMPTY"
 ```
 
-Existing Milvus vectors are incompatible after changing the embedding model. Rebuild the indexes:
+<Callout type="warn">
+  After switching embedding models, existing Milvus vectors are no longer compatible. Rebuild all vector indexes right away:
+</Callout>
 
 ```bash
 uv run bioflow-ai init rebuild-index

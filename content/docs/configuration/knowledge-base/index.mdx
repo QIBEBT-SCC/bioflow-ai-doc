@@ -3,7 +3,9 @@ title: Knowledge Base
 description: Configure Milvus and an OpenAI-compatible embedding model API
 ---
 
-The knowledge base writes tool documentation and parameter descriptions to Milvus for AI-assisted tool discovery and workflow design. The current configuration uses one flat `[knowledge_base]` section:
+The knowledge base indexes tool documentation, parameter references, and research papers in Milvus, powering semantic search for AI-assisted tool discovery and workflow design.
+
+Configure it under `[knowledge_base]` in `config.toml`:
 
 ```toml
 [knowledge_base]
@@ -15,15 +17,11 @@ api_key = ""
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `milvus_url` | `http://localhost:19530` | Milvus address; automatic initialisation updates it when the default port is occupied. |
-| `embedding_model` | `Qwen/Qwen3-Embedding-4B` | Model name sent to the embedding API. |
-| `base_url` | SiliconFlow `/v1/` | OpenAI-compatible API root. |
-| `api_key` | Empty | Embedding service credential. |
+| `milvus_url` | `http://localhost:19530` | Milvus endpoint (updated automatically during `auto-init` if the default port is occupied) |
+| `embedding_model` | `Qwen/Qwen3-Embedding-4B` | Model ID sent to the embedding API |
+| `base_url` | `https://api.siliconflow.cn/v1/` | OpenAI-compatible API root URL |
+| `api_key` | Empty | API key for the embedding service |
 
-`auto-init` prompts for the embedding model, base URL, and API key. Preset-data initialisation needs both the embedding API and Milvus to be available so it can build vector indexes.
+`uv run bioflow-ai auto-init` collects the embedding model, base URL, and API key during the Model Configuration stage. Both Milvus and the embedding API must be reachable before importing system presets so vector indexes can be built.
 
-<Callout type="warn">
-  `use_local_model`, `[knowledge_base.remote]`, and `[knowledge_base.local]` from older documentation are no longer valid settings. Unknown fields are ignored.
-</Callout>
-
-A self-hosted model uses the same OpenAI-compatible API path; no local-mode switch is required. See [Embedding Model](/docs/configuration/knowledge-base/embedding-model).
+Hosted APIs and self-hosted endpoints use the exact same OpenAI-compatible configuration—see <DynamicLink href="/[lang]/docs/configuration/knowledge-base/embedding-model">Embedding Model</DynamicLink>.

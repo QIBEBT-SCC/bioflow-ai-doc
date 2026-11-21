@@ -55,7 +55,7 @@ cookie_samesite = "lax"
 | `cookie_domain` | Unset | Optional cookie domain. |
 | `cookie_samesite` | `lax` | One of `lax`, `strict`, or `none`. |
 
-`auto-init` generates and persists a random `secret_key`; no manual value is required. Retired JWT fields are ignored. Production deployments must use HTTPS with `cookie_secure = true`; `SameSite=None` also requires secure cookies. Never commit production configuration or secrets to version control. See [Authentication and Roles](/docs/configuration/authentication).
+`auto-init` generates and persists a random `secret_key` automatically. In production, always serve over HTTPS with `cookie_secure = true` (`SameSite=None` also requires secure cookies) and keep production configs and secrets out of version control. See <DynamicLink href="/[lang]/docs/configuration/authentication">Authentication and Roles</DynamicLink>.
 
 ## Network `[network]`
 

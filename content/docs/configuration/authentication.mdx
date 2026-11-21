@@ -1,48 +1,42 @@
 ---
 title: Authentication and Roles
-description: Browser sessions, CSRF protection, account administration, and resource permissions
+description: Understand BioFlow AI sessions, CSRF protection, account management, and role permissions
 ---
 
-BioFlow AI uses server-side Redis sessions. The browser receives an HttpOnly `session_id` cookie and a readable `csrf_token` cookie; it does not store JWT access or refresh tokens. Redis stores only a SHA-256 digest of the random session ID.
+BioFlow AI uses server-side sessions backed by Redis. After sign-in, the browser receives an HttpOnly `session_id` cookie and a readable `csrf_token` cookie; Redis stores only the SHA-256 digest of the random session ID.
 
 ## Session lifecycle
 
-- A valid request extends the idle timeout, but never beyond the absolute expiry.
-- The defaults are 24 hours idle and 7 days absolute lifetime.
-- Signing in replaces the session already held by that browser. Signing out removes the current session.
-- **Sign out other devices** revokes all sessions for the account except the current browser.
-- Changing a password revokes other sessions and rotates the current session.
-- A Redis restart or lost session record signs the user out safely.
+- **Sliding expiry**: Active requests extend the idle timeout (default 24 hours), up to the absolute lifetime (default 7 days).
+- **Sign-in and sign-out**: Signing in replaces any existing session in that browser; signing out deletes the current session immediately.
+- **Device and password security**: **Sign out other devices** revokes all sessions for the account except the current browser. Changing a password revokes other sessions and rotates the current one.
+- **Safe fallback**: If Redis restarts or a session record is lost, the user is signed out cleanly and can sign in again.
 
-Every `POST`, `PUT`, `PATCH`, and `DELETE` request must carry `X-CSRF-Token`. The API checks that it matches both the `csrf_token` cookie and the value bound to the Redis session, and also validates the request `Origin` against `network.cors_origins`.
+All state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) must include an `X-CSRF-Token` header. The API verifies that it matches both the `csrf_token` cookie and the value bound to the Redis session, and checks the request `Origin` against `network.cors_origins`.
 
 <Callout type="warn">
-  Production must use HTTPS and `cookie_secure = true`. Use `cookie_secure = false` only for local HTTP development. `SameSite=None` is rejected unless secure cookies are enabled.
+  Always serve production deployments over HTTPS with `cookie_secure = true`. Keep `cookie_secure = false` strictly for local HTTP development; `SameSite=None` requires secure cookies to be enabled.
 </Callout>
 
 ## Accounts and passwords
 
-Public registration is disabled. Administrators create accounts, activate or deactivate them, change roles, and reset passwords in **Settings → User Management**. Any administrator role, status, or password change revokes every session belonging to the affected account. The last active administrator cannot be deactivated or downgraded.
+Public self-registration is disabled. Administrators create accounts, activate or deactivate users, change roles, and reset passwords under **Settings → User Management**. Changing a user's role, status, or password immediately revokes all of that user's active sessions, and the last active administrator cannot be deactivated or downgraded.
 
-Users can change their own password and revoke other devices from the account menu. Passwords must be non-empty and no longer than 128 UTF-8 bytes. The strength indicator is advice only and does not block weak passwords. New passwords use Argon2id; an existing bcrypt hash is upgraded automatically after a successful login.
+Users can change their own password and sign out other devices from the account menu. Passwords must be non-empty and at most 128 UTF-8 bytes (the strength indicator is advisory only), and are hashed with Argon2id.
 
-Failed login responses do not reveal whether an email exists. By default, a normalized email is limited to 10 failed attempts in 15 minutes, and a successful login clears its counter.
+Failed sign-in responses never disclose whether an email address exists. By default, each normalized email is limited to 10 failed attempts per 15-minute window, and a successful login resets the counter.
 
-## Permission model
+## Roles and permissions
 
-All business data requires a valid, active session; “public” means visible to signed-in users, not anonymous access.
+All business endpoints require an active signed-in session. “Public” resources are visible to signed-in users, not anonymous visitors.
 
 | Capability | Visitor | Member | Admin |
 | --- | --- | --- | --- |
-| Read public project metadata, sample summaries, public workflows, and tool catalogues | Yes | Yes | Yes |
-| Read private resources | No | Own resources | All resources |
+| Read public project metadata, sample summaries, public workflows, and tool catalogs | Yes | Yes | Yes |
+| Read private resources | No | Own | All |
 | Create projects, workflows, agents, and runs | No | Yes | Yes |
-| Modify or delete resources | No | Own resources | All resources |
-| Access runs, tasks, logs, monitoring, and output files | No | Own resources | All resources |
+| Edit or delete resources | No | Own | All |
+| Access runs, tasks, logs, monitoring data, and output files | No | Own | All |
 | Manage tools, images, models, and users | No | No | Yes |
 
-Requests for a specific resource outside the user's visibility return `404`; attempts to use a generally unavailable role capability return `403`. Runs, tasks, logs, monitoring data, and output files remain private even when their project is public.
-
-## Deployment changes
-
-The session-based backend and Web UI must be deployed together. The retired `/auth/token` and `/auth/refresh` endpoints are not supported. Existing user and role records are preserved, but every user must sign in again after the upgrade. Old JWT configuration fields are ignored and old Redis token keys can expire naturally.
+Requests for a specific resource outside the user's scope return `404`; calling an endpoint outside the user's role returns `403`. Runs, tasks, logs, monitoring metrics, and output files always remain private, even on public projects.

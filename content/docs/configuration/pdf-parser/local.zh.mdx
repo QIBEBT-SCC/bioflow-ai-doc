@@ -1,11 +1,11 @@
 ---
 title: local
-description: 使用 firecrawl-anydoc 本地解析文本型 PDF
+description: 使用内置的 firecrawl-anydoc 在本地解析文本型 PDF
 ---
 
-`local` 是默认 PDF 解析器，使用随 BioFlowAI 安装的 [firecrawl-anydoc](https://github.com/firecrawl/anydoc)，在应用所在机器上将文本型 PDF 转换为 Markdown，无需单独部署解析服务或提供 API key。
+`local` 是默认的 PDF 解析引擎，直接调用随 BioFlow AI 安装的 [firecrawl-anydoc](https://github.com/firecrawl/anydoc) 在本机将文本型 PDF 转换为 Markdown，开箱即用，无需部署额外服务或配置 API Key。
 
-## config.toml
+## 配置示例
 
 ```toml
 [pdf_parser]
@@ -13,8 +13,8 @@ engine = "local"
 batch_size = 5
 ```
 
-无需额外的解析器配置段。Markdown 先写入临时目录，再沿用 MinerU 的公共存储流程，将原始 PDF 和 Markdown 上传到 S3，并将内容写入知识库。处理退出时清理临时文件，智能体从 S3 读取全文。
+无需添加其他配置项。解析完成后，原始 PDF 与 Markdown 会自动上传到对象存储（S3/RustFS）并写入知识库，临时文件会在任务结束时自动清理。
 
 <Callout type="warn">
-  本地解析不执行 OCR，也不提取独立图片文件。包含扫描页或纯图片页的 PDF 会解析失败，并提示配置 <DynamicLink href="/[lang]/docs/configuration/pdf-parser/open-mineru">Open MinerU</DynamicLink>。不会启用云端 OCR，也不会将文档发送给 Firecrawl。加密 PDF 需要先解密。
+  `local` 模式完全在本地运行，不执行 OCR 也不提取独立图片。如果论文包含扫描页或纯图片页，解析会失败并提示改用 <DynamicLink href="/[lang]/docs/configuration/pdf-parser/open-mineru">Open MinerU</DynamicLink>；加密 PDF 需先解密后再上传。
 </Callout>

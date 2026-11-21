@@ -3,9 +3,9 @@ title: 剪贴板功能与 HTTPS
 description: 解决通过 HTTP 访问远程 Web UI 时无法读写剪贴板的问题
 ---
 
-通过 `http://localhost:3000` 访问 Web UI 时，可以复制镜像地址，也可以在新建镜像对话框中从剪贴板导入。将 Web UI 部署到另一台服务器后，如果通过 `http://服务器地址:端口` 访问，浏览器可能提示“当前浏览器不支持读取剪贴板”。
+在本地通过 `http://localhost:3000` 访问 Web UI 时，复制镜像地址或从剪贴板导入镜像都能正常工作。但如果将 Web UI 部署到远程服务器并通过普通 `http://服务器地址:端口` 访问，浏览器可能会提示“当前浏览器不支持读取剪贴板”。
 
-这通常不是浏览器版本、Docker 或 BioFlow AI 配置错误。异步 Clipboard API 只在[安全上下文](https://developer.mozilla.org/zh-CN/docs/Web/Security/Secure_Contexts)中可用。浏览器将 HTTPS 视为安全上下文，也会为同一设备上的 `localhost` 提供开发例外；普通远程 HTTP 地址不属于安全上下文。
+这并不是浏览器版本或 BioFlow AI 的配置问题，而是浏览器的安全策略限制：异步 Clipboard API 仅在[安全上下文](https://developer.mozilla.org/zh-CN/docs/Web/Security/Secure_Contexts)中可用。HTTPS 属于安全上下文，本机的 `localhost` 享有开发例外，但远程 HTTP 地址不会被视为安全上下文。
 
 可以在浏览器开发者工具的 Console 中检查：
 
