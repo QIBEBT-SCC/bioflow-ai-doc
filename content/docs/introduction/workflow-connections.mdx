@@ -1,208 +1,208 @@
 ---
 title: Workflow Connections and Validation
-description: Connect node ports, configure CODE, subgraphs and ForEach, and resolve common workflow validation errors
+description: Connect workflow nodes with confidence — port limits, common patterns, Docker pass-through rules, and troubleshooting validation errors
 icon: Workflow
 ---
 
-A workflow connection represents a data dependency: an upstream **output port** connects to a downstream **input port**, which consumes that data during analysis. This guide covers the connection rules for manually edited, agent-built and imported workflows.
+Connections in the workflow editor show how data moves: drag an upstream **output port** to a downstream **input port**, and the downstream step receives that data when the workflow runs.
 
-## Connect inputs to results
+You can leave a draft unfinished while editing on the canvas. When you **save**, **run**, or ask the **AI agent to edit a workflow**, the platform validates the entire graph against the same set of rules. For certain port limits and Docker pass-through tools, the canvas also checks connections immediately and blocks invalid edges with a toast message.
 
-1. **Choose the execution scope.** Sample-level workflows process an individual sample; project-level workflows handle project data and cross-sample aggregation. Subgraphs must use the same scope as their parent.
-2. **Add data sources.** Examples include File Input, Pair-end Reads Input, String Value, Text File and reference genomes.
-3. **Add analysis nodes.** Follow each tool's port descriptions to connect files, directories or strings to the appropriate inputs. Paired-end reads typically connect through separate `r1` and `r2` outputs.
-4. **Complete inputs and parameters.** Each input port on a tool or ordinary subgraph needs one connection. Insert processors to select files, collect files or bind script parameters where needed.
-5. **Connect subsequent analysis or result nodes.** Use Sample Mark / Project Mark to register reusable results, or Image Preview to display an image.
-6. **Save and resolve validation errors.** Fix errors before saving or running. Deleting nodes, removing edges or changing subgraph interfaces also requires repairing affected inputs.
+## The basics of connecting a workflow
 
-A paired-end analysis followed by another tool might look like this:
+Building a workflow usually follows four left-to-right steps:
 
-```text
-Pair-end Reads Input.r1 ──→ Tool's R1 input
-Pair-end Reads Input.r2 ──→ Tool's R2 input
-Tool's results directory ──→ Select File in Folder.folder_path
-Select File in Folder.file_path ──→ Next tool's file input
-```
+1. **Choose the execution scope.** **Sample-level** workflows run once per sample; **project-level** workflows work on project-wide data or aggregate results across samples. Subgraphs must match their parent's scope.
+2. **Add your inputs.** Drop in **File Input**, **Sequence Input** (paired-end reads), **String Value**, **Inline Text File**, or a **Reference Genome**.
+3. **Wire up tools and processors.** Connect upstream outputs to matching downstream inputs. When you need to pick a file from a folder, gather several files together, or pass files into a script, insert a processor node in between.
+4. **Capture results and save.** Add a **Sample Mark** or **Project Mark** to register outputs for later workflows, or an **Image Preview** to inspect a plot. Save and fix any reported issues.
 
-“R1 input” and “results directory” are illustrative names. Each tool definition determines its actual ports; use the ports displayed on your node.
+For example, here is a typical paired-end QC and alignment flow: **Pair-end Reads Input** (`r1`, `r2`) connects to `fastp`, and its filtered outputs join `GRCh38` into `BWA mem`:
 
-<Callout type="info">
-  Agent changes, saves and pre-execution checks use the same rules. The canvas can temporarily contain an unfinished graph; that does not mean it has passed validation. A workflow with missing required inputs cannot be saved.
+![Basic paired-end workflow connection example](/validator/simple_connect.png)
+
+Exact port names come from each tool's definition; always follow the ports displayed on the node.
+
+### Connections that are never allowed
+
+- **Keep the direction right.** Connect outputs to inputs only — never input to input or output to output.
+- **No cycles.** Loops such as `A → B → C → A` are rejected. To repeat a pipeline over multiple files, use **ForEach**.
+- **No duplicate edges.** The same upstream output can connect to the same downstream input only once (including after subgraphs are expanded).
+- **Use existing ports.** If you delete a node or a tool/subgraph changes its ports, old edges pointing to removed ports become invalid.
+
+<Callout type="tip">
+  Ordinary outputs can be left **unconnected** or **branched to multiple downstream inputs**. The only exceptions are ForEach's `collection` output (which feeds a single subgraph) and a Docker pass-through shared workspace (which stays linear).
 </Callout>
 
-## Rules for every connection
+## How many connections can an input port take?
 
-- **Connect existing ports.** Both nodes and their output/input ports must exist. Recheck old edges after changing a tool or subgraph port.
-- **Follow the direction.** Connect an output to an input, never an input to an input or an output to an output.
-- **Avoid duplicate bindings.** An upstream output can connect to the same downstream input only once. Subgraph expansion must not produce duplicate bindings either.
-- **Keep the graph acyclic.** A connection such as `A → B → C → A` is rejected. Use ForEach to repeat analysis over a collection of files.
-- **Outputs may be unused or branch.** An ordinary output may have no consumer or feed several different inputs. ForEach's `collection` output has additional restrictions described below.
+Limits apply to **each individual input port**, not the node as a whole:
 
-### How many incoming connections are allowed?
-
-Limits apply to **each input port**, not to the node as a whole.
-
-| Node | Input rule |
-| --- | --- |
-| Tool | Exactly one connection per declared input port; tools without input ports need none |
-| Ordinary Subgraph | Exactly one connection per public input port; subgraphs without public inputs need none |
-| Most Processors | At least one connection per input port; validation allows several upstream sources on the same port |
-| ForEach file-collection processor (`collect_file_collection`) | Exactly one connection to `folder_path` |
-| NCBI Reference Genome | Connect at least one of `species_name` and `ncbi_tax_id`; both may be connected |
-| Bash / Python / R CODE | Zero or more inputs; every incoming connection must originate from Bind Parameter |
-| Downstream Summary | At least one connection to `input_files`; multiple upstream sources are allowed; no output ports |
-| Image Preview | At most one connection to `image_path`; it may remain unconnected |
-| Note | No data connections |
-| Other resources and String Value | No input ports; they provide outputs directly |
-
-For example, connect several files to Copy Files to Folder's `files` input, then connect its `folder_path` output to a tool's directory input. Do not connect several files directly to the same tool input port.
-
-The current canvas prevents dragging another edge onto an already connected input port. You can create processor fan-in through the agent or workflow import; backend validation still applies the rules in the table.
-
-## Connect common processors
-
-| Processor | Input → output | Usage |
+| Node type | Rule per input port | Multiple edges on canvas? |
 | --- | --- | --- |
-| Select File in Folder | `folder_path` → `file_path` | Select a file from an upstream directory using `file_name` |
-| Read File Content | `folder_path` → `value` | Read text from a file in a directory and pass its content to a string input |
-| Join Path | `base_path` → `path` | Append `relative_path` to an upstream path |
-| Copy Files to Folder | `files` → `folder_path` | Collect files into the output directory named by `folder_name` |
-| Collect Mount Directories | `dirs` → `mount_dir_list` | Collect tool working directories for a tool directory input that supports mount-list expansion |
-| Rename File | `old_file` → `renamed_file` | Rename a file using `new_file_name` |
-| Compress | `input_path` → `compressed_path` | Set the compression format and output file name |
-| Decompress | `compressed_path` → `output_path` | Decompress a file or extract an archive |
-| Bind Parameter | `file` → `file_with_param` | Specify a CODE input parameter using `parameter` |
-| Sample Mark / Project Mark | `file` → none | Register a result for the current sample or project |
-| ForEach file-collection processor | `folder_path` → `collection` | Select files with `pattern`, then connect a subgraph |
+| **Analysis Tool** | **Exactly 1** per declared input port (tools with no inputs need none) | No (single) |
+| **Ordinary Subgraph** | **Exactly 1** per public input port | No (single) |
+| **Copy to Folder / Collect Mount Directories / Downstream Summary** | **At least 1**; can collect from several upstream nodes | **Yes** |
+| **Bash / Python / R CODE** | **0 or more** on both `input_files` and `input_values`; every incoming edge must come from **Bind Parameter** | **Yes** (from Bind Parameter only) |
+| **Other processors** (Select File, Rename, Compress, etc.) | **1** connection per port for typical use | No (single) |
+| **ForEach Files** | **Exactly 1** connection to `folder_path` | No (single) |
+| **NCBI Genome** | Connect **at least 1** of `species_name` and `ncbi_tax_id` (both allowed) | No (single) |
+| **Image Preview** | **0 or 1** connection to `image_path` | No (single) |
+| **Note** | No data connections | — |
+| **Resource & String Value nodes** | No input ports; connect their outputs downstream | — |
 
-Passing the connection-count check does not mean every file operation is suitable for several upstream inputs. Use Copy Files to Folder when collecting files, and Collect Mount Directories when collecting mount directories.
+To pass multiple files into a tool's directory input, do not connect them directly to the tool port — gather them with **Copy to Folder** first, then connect its `folder_path` output to the tool.
 
-### Parameter rules
+## Common connection patterns
 
-| Parameter | Requirement and example |
-| --- | --- |
-| Read File Content's `file_name` | A nonempty relative file name or glob, such as `report.tsv` or `*.txt`; no absolute path, `.`, `..` path component or backslash |
-| Join Path's `relative_path` | A nonempty relative path, such as `results/report.tsv`; no absolute path, `.`, `..` path component or backslash |
-| Rename File's `new_file_name`, Text File's `file_name` | A single nonempty file name, such as `samples.tsv`; no directory path, `.`, `..` or backslash |
-| Compress | `compressed_file_name` must be a file name with a suffix matching `compression_format`; for example, `results.tar.gz` with `.tar.gz` |
-| Text File's `content` | At most 5 MiB of UTF-8 content |
-| ForEach's `pattern` | Must not be empty or whitespace-only; use a glob relative to the directory, such as `*.fasta` |
-| ForEach's `subfolder_prefix` | 1–64 characters; starts with an ASCII letter or digit, followed by ASCII letters, digits, `.`, `_` or `-`; defaults to `item` |
-| Mark's `mark_name` | 1–50 characters; starts with a lowercase letter, followed by lowercase letters, digits or underscores; for example, `aligned_bam` |
-| Sample Mark Collection's `mark_names` | At least one name; each name follows the same Mark naming rules |
+### 1. Bridging tools with processors
 
-Compress supports `.zip`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.gz`, `.bz2` and `.xz`. The stream formats `.gz`, `.bz2` and `.xz` are for regular files. Use an archive format such as `.tar.gz` to package a directory.
+When upstream and downstream ports do not match directly (for example, extracting a file from a folder, renaming, archiving, or reading text), add a processor in between:
 
-## Bind parameters before CODE inputs
-
-Bash, Python and R nodes receive inputs through `input_files`. Each upstream node must be Bind Parameter (`bind_param`). Do not connect a resource, tool output or subgraph interface directly to CODE.
-
-```text
-File Input.file_path ──→ Bind Parameter.file
-                         parameter = --input-file
-Bind Parameter.file_with_param ──→ Python CODE.input_files
-Python CODE.output_folder ──→ Select File in Folder.folder_path
-```
-
-For several file parameters, add the corresponding Bind Parameter nodes and connect them to CODE's `input_files`. Choose distinct options that match the script, such as `--input-file` for Python or `-f` for Bash. The Python / R runners require options to start with `-` and reject duplicate options. A public subgraph input should likewise bind to an internal Bind Parameter's `file` input before reaching CODE.
-
-Scripts that do not need file inputs can leave `input_files` unconnected. Passing connection validation confirms the input source, not whether the script will run successfully.
-
-## Connect subgraphs through interfaces
-
-A subgraph needs an interface definition. Its parent connects only to public inputs and outputs, not directly to internal nodes.
-
-| Interface | Rule |
-| --- | --- |
-| Public input | Binds to at least one existing internal input port; it may feed several internal nodes, but cannot repeat the same target |
-| Public output | Specifies one existing internal output port as its source |
-| Port identity | IDs are unique within the input list and within the output list; display names may change |
-| Internal input | An interface binding counts as an incoming connection; a tool input cannot be supplied by both an interface and an internal edge |
-| Execution scope | Matches the parent workflow; sample-level and project-level scopes cannot be mixed |
-| Nesting | At most 32 levels; interfaces and internal connections at every level must pass validation |
-
-An ordinary subgraph may have no public inputs or outputs, depending on its internal structure. All internal nodes must still satisfy their own input rules. A subgraph used by ForEach must declare at least one public output.
-
-After changing internal ports, check both interface bindings and parent edges. For example, deleting a node referenced by an interface requires removing or rebinding that interface port.
-
-## Repeat analysis over files with ForEach
-
-ForEach uses a file-collection processor and an ordinary subgraph. Connect `collection` to the subgraph input that **varies per file**; connect shared data to the remaining inputs.
-
-```text
-File Input (FASTA directory).file_path ──→ ForEach.folder_path
-                                          pattern = *.fasta
-ForEach.collection ──→ Analysis subgraph's fasta input (one file per run)
-Reference genome output ──→ Analysis subgraph's reference input (shared)
-Analysis subgraph.results_folder ──→ Downstream aggregation or file processing
-```
-
-Follow these rules:
-
-1. The file-collection processor's `folder_path` accepts exactly one upstream directory.
-2. `collection` connects only to one input of an ordinary subgraph. It cannot feed a Tool, CODE or another processor directly, or branch to several targets.
-3. A subgraph accepts at most one file collection. The connected port is the per-item input, regardless of its position in the interface list. Other inputs are shared and still require one connection each.
-4. The `collection` output may remain unused while constructing the graph. Connecting it to a subgraph activates batch rules.
-5. The batch subgraph must declare at least one public output. Its parent can use only `results_folder`, not the ordinary subgraph's original output ports. Reconnect any existing downstream edges.
-6. The port ID `collection` is reserved for the batch input and cannot identify a shared input on that subgraph. The collection processor's own `collection` cannot be exposed as a subgraph output; expose the batch `results_folder` instead.
-7. The batch subgraph and its nested subgraphs cannot contain another collection / ForEach, Sample Mark or Project Mark. Register results with a Mark outside the batch boundary.
-
-Use the same “file-collection processor → ordinary subgraph” structure in imported JSON. Do not manually create internal `foreach` nodes or fixed-path run nodes.
-
-## Execution scope and Marks
-
-| Rule | Sample-level workflow | Project-level workflow |
+| Processor | Input → Output | When to use it |
 | --- | --- | --- |
-| Register an output | Use Sample Mark | Use Project Mark |
-| Sample Mark Collection | Not allowed | Collects Mark results across project samples |
-| A `sample:` reference in File Input | May refer to the current sample's input or result | Not allowed; use Sample Mark Collection for cross-sample aggregation |
+| **Select File in Folder** | `folder_path` → `file_path` | Pick a specific file from an upstream folder (`file_name`) |
+| **Read File Content** | `folder_path` → `value` | Read a text file from a folder and pass its text to a string input |
+| **Join Path** | `base_path` → `path` | Append `relative_path` to an upstream path |
+| **Copy to Folder** | `files` → `folder_path` | Gather multiple files into one output folder (`folder_name`) |
+| **Collect Mount Directories** | `dirs` → `mount_dir_list` | Bundle tool working directories into a virtual mount folder for a tool directory input |
+| **Rename File** | `old_file` → `renamed_file` | Rename a file (`new_file_name`) |
+| **Compress / Decompress** | `input_path` → `compressed_path` / `output_path` | Create an archive/compressed file, or auto-detect and extract |
+| **Bind Parameter** | `file` → `file_with_param` | Attach a CLI parameter flag to a file for a CODE node |
+| **Sample Mark / Project Mark** | `file` → none | Register an output for reuse in later workflows |
+| **ForEach Files** | `folder_path` → `collection` | Match files with a glob pattern and feed them into a subgraph |
 
-A Mark's `file` input must be connected. Mark names cannot repeat within a graph. With project context, validation also checks whether the name is already occupied by a corresponding project or sample resource. Choose another name or resolve the existing mapping before submitting.
+Watch out for these parameter formatting rules:
 
-Sample Mark Collection has two outputs with different uses: `collection_manifest` is a JSON file describing the collected results; `mount_collection` is a mount collection for container tools and should connect directly to a tool directory input that supports it. Do not treat the latter as an ordinary file for CODE or file processors.
+- **Plain file names** (Rename File's `new_file_name`, Inline Text File's `file_name`, Compress's `compressed_file_name`): must be a single file name such as `samples.tsv` — no directory slashes, `.`, `..`, or backslashes `\`.
+- **Relative paths / globs** (Read File Content's `file_name`, Join Path's `relative_path`): must be nonempty and relative (e.g., `results/report.tsv`, `*.txt`) — no leading `/`, `.`, `..`, or `\`.
+- **Compression format and suffix must match**: supported formats are `.zip`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.gz`, `.bz2`, and `.xz`. For example, `.tar.gz` requires a filename ending in `.tar.gz`. Stream formats (`.gz`, `.bz2`, `.xz`) work on single files only; use an archive format such as `.tar.gz` or `.zip` for folders.
+- **Inline Text File size**: UTF-8 content must be 5 MiB or less.
 
-## Presentation nodes
+### 2. Connecting custom scripts (Bash / Python / R)
 
-- **Note** provides annotations and has no data connections. Its optional anchor must refer to an existing non-Note node in the current graph.
-- **Image Preview** accepts one `image_path` connection to display an image. It cannot supply data to other nodes.
-- Neither Note nor Image Preview can be a public subgraph output. Note cannot receive an interface binding either.
+CODE nodes expose two input ports—**files/directories (`input_files`)** and **text values (`input_values`)**—and **neither accepts direct connections from upstream nodes**. Every input must pass through a **Bind Parameter** node first so the runner knows which CLI option it belongs to. To pass several inputs, add one Bind Parameter per upstream node and connect them into the matching port:
 
-## Resolve validation errors
+![Passing multiple files to a Python CODE node via Bind Parameter](/validator/code_node.png)
 
-Validation can report several issues at once. Each error identifies its type, message and relevant node, edge or subgraph location. Use those locations to repair each issue.
+- **Match files and text values to the right port**: `input_values` only accepts Bind Parameter nodes fed by **String Value** or **Read File Content**; file and directory sources must connect to `input_files`.
+- **Keep parameter names unique**: parameter flags cannot repeat across Bind Parameter inputs on the same CODE node, and must match what your script parses (for example `--gtf` and `--fasta` in Python, or `-f` in Bash; Python and R runners require options to start with `-`).
+- **Inside a subgraph**: route a public subgraph input through an internal **Bind Parameter** before connecting to CODE.
+- If a script needs no external inputs, both `input_files` and `input_values` can stay unconnected.
 
-| Error type | Common cause | Fix |
+### 3. Subgraph and ForEach connection limits
+
+When using **Subgraphs** or **ForEach Files**, validation enforces the following connection boundaries:
+
+- **Scope must match**: a subgraph must share its parent workflow's execution scope (sample-level and project-level cannot be mixed), up to 32 levels of nesting.
+- **Connect only through public interfaces**: parent workflows cannot bypass the interface to wire internal nodes directly, and an internal tool port cannot be supplied by both a subgraph input and an internal edge at once.
+- **Restricted interface bindings**: **Note** cannot carry any public input or output binding, **Image Preview** cannot be a public output, **CODE** nodes cannot receive a public subgraph input directly, and a **ForEach Files** `collection` cannot be exposed as a subgraph output.
+- **ForEach connects one-to-one to a subgraph**: `collection` cannot feed a Tool, CODE, or processor directly, nor branch to multiple targets. A subgraph accepts at most one `collection`, and once connected, the parent can only read from `results_folder` (Batch results directory).
+- **Forbidden nodes inside ForEach**: a batch subgraph (and anything nested inside it) cannot contain another **ForEach Files**, **Sample/Project Mark**, or a **Docker pass-through tool**.
+
+### 4. Docker pass-through tools (shared workspaces)
+
+Some tools use **Docker pass-through** mode so consecutive tools can share one writable `/data/output` workspace — or write companion files beside an input — without copying large intermediate files.
+
+Because multiple steps touch the same directory, the editor validates these connections in real time and blocks unsafe wiring:
+
+- **Keep shared workspaces linear**: a pass-through tool can inherit **at most one** shared `/data/output` workspace predecessor (no merging two shared workspaces into one tool), and a shared workspace can continue into **at most one** downstream pass-through tool (no branching one shared workspace to two writers).
+  - Pass-through inputs mounted outside `/data/output` (such as sidecar/in-place handles) are exempt and may connect from multiple upstream tools concurrently.
+- **Copy original inputs first**: to protect raw project/sample files from in-place modification, initial project/sample resources and external files **cannot connect directly to a pass-through input**. Copy them into the workflow first (e.g., via **Copy to Folder** + **Select File in Folder**).
+  - **Direct connections are allowed** from upstream workflow nodes (tools, CODE, processors, Inline Text File) and from **dynamic Marks** (`sample:` / `proj:` produced by earlier workflows).
+- **No ForEach or mount-list mixing**: pass-through tools cannot run inside ForEach subgraphs, and a shared workspace cannot be sent into ForEach or **Collect Mount Directories** (exporting results through Mark nodes is allowed).
+
+### 5. Sample-level vs. project-level workflows and Marks
+
+| Capability | Sample-level workflow | Project-level workflow |
 | --- | --- | --- |
-| `input.missing` | A required tool, processor or subgraph input is unconnected, or both NCBI inputs are empty | Complete the connections; valid interface bindings can supply internal subgraph inputs |
-| `input.multiple` | A tool / subgraph input has several suppliers, or Image Preview has too many inputs | Keep one upstream source; collect files with an appropriate processor before a tool input |
-| `edge.node` / `edge.port` | An edge references a deleted node or nonexistent port | Select an existing node and its current port |
-| `edge.duplicate` | A repeated edge or duplicate binding after subgraph expansion | Remove the repeated edge or interface target |
-| `graph.cycle` | Connections form a dependency cycle | Remove the back edge; use ForEach for per-file repetition |
-| `code.source` | CODE receives a resource, tool or interface input directly | Insert Bind Parameter before CODE |
-| `interface.port` / `subgraph.interface` | A binding is invalid or the interface definition is missing | Repair public input/output bindings |
-| `collection.*` / `foreach.*` | Invalid collection target, count, batch output or internal node | Reconfigure the ForEach structure as described above |
-| `node.context` / `subgraph.scope` / `mark.storage` | Scope mismatch, duplicate Mark name or occupied project resource | Adjust the scope, node type or Mark name |
-| `edge.presentation` / `note.anchor` / `interface.presentation` | An invalid presentation connection or missing anchor | Remove the presentation data output, or repair the anchor or interface |
-| `graph.parse` | Missing parameters, invalid fields or malformed imported data | Correct the field identified in the error |
-| `tool.uid` / `tool.missing` / `tool.definition` | A tool reference or definition is unavailable | Select an available tool and refresh its ports |
-| `graph.empty` / `node.id` / `node.duplicate` / `node.type` / `node.internal` | Empty graph, invalid node identity, unsupported type or internal node | Add nodes, correct IDs and use supported editor node types |
-| `subgraph.depth` / `graph.structure` | Excessive nesting or invalid expanded structure | Reduce nesting and check the relevant subgraph interfaces |
+| **Register reusable outputs** | **Sample Mark** | **Project Mark** |
+| **Cross-sample aggregation** | **Sample Mark Collection** is not allowed | **Sample Mark Collection** gathers results for a single `mark_name` across samples that have it and outputs a normal directory `folder_path` (`<sample_name>/` subfolders; samples without it are skipped), usable by Tools, CODE (via Bind Parameter), or folder processors |
+| **`sample:` references** | File Input / Sequence Input can load the current sample's files or marks; **String Value** accepts `sample:<key>` (e.g. `sample:organism`) to read sample metadata | `sample:` references in File Input are not allowed; use **Sample Mark Collection** instead |
 
-### Importing workflow JSON
+For example, in a **sample-level workflow**, you can read the current sample's species metadata with `String Value` (`sample:organism`), align paired-end reads with `Bowtie2`, and register the result via **Sample Mark**:
 
-Node IDs must be nonempty and unique within a graph. Different nested subgraphs may reuse local IDs. Edges reference actual node IDs and use the port identifiers below; display names cannot replace IDs.
+![Sample-level workflow example using sample metadata and Sample Mark](/validator/sample_mark.png)
 
-| Field | Example |
-| --- | --- |
-| `source` | `reads` |
-| `sourceHandle` | `reads-out-r1`: `<source-node-ID>-out-<output-port-name>` |
-| `target` | `align` |
-| `targetHandle` | `align-in-read1`: `<target-node-ID>-in-<input-port-name>` |
+In a **project-level workflow**, you can build a shared reference index once from `proj:genome` and register it with **Project Mark** (`bowtie_index`) for downstream workflows:
 
-Subgraph interface targets use `node_id` and a port name in `handle`, such as `handle: "read1"`, without the node prefix shown above. For `edge.handle_format`, check that edge port identifiers follow this format.
+![Project-level workflow example using Project Mark to register a shared index](/validator/project_mark.png)
 
-## What remains to check after validation?
+Three details to watch when using Marks and mount collections:
 
-Passing validation means the graph structure, port connections, input counts and checked parameters/context satisfy the rules. Validation does not run tools, CODE or containers. It does not establish that external files exist, a glob matches files, file content suits the downstream tool or all tool parameters work at runtime.
+1. **Naming**: `mark_name` (including Sample Mark Collection's `mark_name`) must be 1–50 characters, starting with a lowercase letter and containing only lowercase letters, digits, and underscores (e.g., `aligned_bam`).
+2. **Name conflicts**: Mark names cannot repeat within the same workflow. In a project, a Mark cannot reuse the name of an **initial project/sample resource** or a dynamic Mark currently owned by **another active workflow** (pick a new name or delete that other workflow first). Re-saving the **current workflow's own** dynamic Mark, or replacing one left by a deleted workflow, is allowed.
+3. **Collect Mount Directories connects only to tools**: `mount_dir_list` (from Collect Mount Directories) is a virtual mount folder that **only Tool nodes can mount**. Connect it directly to a Tool's directory input (or through a subgraph interface into a Tool) — not to CODE, resources, or file processors.
 
-Distinguish **file paths, directory paths and string content**: an existing port does not guarantee compatible data formats. Follow the port descriptions, then inspect run logs and results to confirm the actual analysis behavior.
+### 6. Notes and Image Preview
+
+- **Note** is for annotations only and takes no data connections. Its optional anchor must point to an existing non-Note node.
+- **Image Preview** accepts 0 or 1 `image_path` connection to display an image and has no outputs.
+- Neither node can be exposed as a public subgraph output, and Notes cannot receive subgraph interface bindings.
+
+## Troubleshooting validation errors
+
+<Callout type="tip">
+  If you recently deleted nodes or updated tool ports and see stale or duplicate edges, open **Arrange → Clean Dirty Edges** in the editor toolbar to remove invalid connections in one click.
+</Callout>
+
+![Clean Dirty Edges in the Arrange menu](/validator/clean_en.png)
+
+Validation reports all detected issues together with the affected node, edge, or subgraph. Common fixes by symptom:
+
+- **Missing input or too many connections**: check for unconnected required ports on tools, processors, or subgraphs. If you are feeding multiple files into a tool directory, gather them with **Copy to Folder** first. Inside a subgraph, make sure a tool port is not supplied by both a subgraph input and an internal edge.
+- **CODE node rejects a connection**: route every `input_files` and `input_values` source through a **Bind Parameter** node with unique parameter names; connect files/directories to `input_files` and text values (String Value / Read File Content) to `input_values`.
+- **ForEach error**: verify that `collection` connects to one input of one subgraph, the subgraph declares at least one output, downstream nodes connect from `results_folder`, and no Mark, nested ForEach, or pass-through tool sits inside the batch subgraph.
+- **Docker pass-through error**: copy initial project/sample files into the workflow before connecting them to a pass-through input, and keep shared `/data/output` workspace chains strictly linear (no merging or branching).
+- **Virtual mount folder error**: connect Collect Mount Directories' `mount_dir_list` directly to a Tool directory input.
+- **Scope or Mark conflict**: make sure Sample/Project Marks and `sample:` references match the workflow scope; if a Mark name is taken, choose another name or check for conflicts with initial resources or another workflow.
+- **Unavailable tool or invalid parameter**: reselect an available tool to refresh its ports, or check filenames, relative paths, compression suffixes, and Mark names against the rules above.
+
+<Accordions>
+  <Accordion title="Full validation error code reference">
+    | Error code | Common cause | How to fix |
+    | --- | --- | --- |
+    | `input.missing` | Required tool, processor, or subgraph input is unconnected, or both NCBI inputs are empty | Connect the missing port (or supply it via a subgraph interface binding) |
+    | `input.multiple` | Multiple edges on a single-input tool/subgraph port or Image Preview | Keep one upstream edge; use **Copy to Folder** to combine files before a tool |
+    | `edge.node` / `edge.port` / `edge.handle_format` | Deleted node, nonexistent port, or malformed port ID in imported JSON | Run **Clean Dirty Edges**, or reconnect to existing nodes and ports |
+    | `edge.duplicate` | Duplicate edge or duplicate binding after subgraph expansion | Remove the duplicate edge or interface target |
+    | `graph.cycle` | Connections form a dependency loop | Remove the back edge; use ForEach for per-file repetition |
+    | `code.source` | CODE input bypasses Bind Parameter, repeats a parameter name, or mismatches `input_files` vs. `input_values` | Route through **Bind Parameter** with unique flags; connect text values to `input_values` and files/folders to `input_files` |
+    | `mountlist.target` | `mount_dir_list` connected to a non-Tool node | Connect directly to a Tool directory input (or via a subgraph interface into a Tool) |
+    | `passthrough.contract` | Non-linear shared workspace, raw resource connected directly, or workspace sent to a collection | Keep shared workspaces linear; copy raw files before pass-through |
+    | `passthrough.foreach` | Docker pass-through tool placed inside a ForEach subgraph | Move the pass-through tool outside ForEach or use a standard tool |
+    | `passthrough.configuration` | Invalid pass-through mount config on the tool itself (duplicate mount names, path outside `/data/`, etc.) | Fix the tool's file-mount configuration in Tool Management |
+    | `interface.port` / `subgraph.interface` | Broken interface target or missing interface definition | Repair public input/output bindings on the subgraph |
+    | `collection.*` / `foreach.*` | Invalid collection target, count, batch output, or forbidden internal node | Reconfigure the ForEach structure as described above |
+    | `node.context` / `subgraph.scope` / `mark.storage` | Scope mismatch, duplicate Mark name, or conflict with initial resource / another workflow | Adjust scope, node type, or Mark name |
+    | `edge.presentation` / `note.anchor` / `interface.presentation` | Invalid presentation connection or missing Note anchor | Remove data outputs from presentation nodes; fix the anchor or interface |
+    | `graph.parse` | Missing/invalid parameter or malformed imported JSON | Fix the field reported in the diagnostic |
+    | `tool.uid` / `tool.missing` / `tool.definition` | Unavailable tool reference or definition | Select an available tool and refresh its ports |
+    | `graph.empty` / `node.id` / `node.duplicate` / `node.type` / `node.internal` | Empty graph, bad node ID, unsupported type, or internal-only node | Add nodes, fix IDs, and use supported editor node types |
+    | `subgraph.depth` / `graph.structure` | Nesting exceeds 32 levels or expanded graph is invalid | Reduce nesting and check subgraph interfaces |
+  </Accordion>
+  <Accordion title="Importing workflow JSON">
+    When importing or generating workflow JSON externally:
+
+    - Node IDs must be nonempty and unique within a graph (different nested subgraphs may reuse local IDs).
+    - Do not manually create internal `foreach` nodes or fixed-path run nodes (`resource_frozen_path`); use the “ForEach Files → ordinary subgraph” structure instead.
+    - Edges reference actual node IDs (not display names) with the following handle format:
+
+    | Field | Example |
+    | --- | --- |
+    | `source` | `reads` |
+    | `sourceHandle` | `reads-out-r1` (`<source-node-ID>-out-<output-port-name>`) |
+    | `target` | `align` |
+    | `targetHandle` | `align-in-read1` (`<target-node-ID>-in-<input-port-name>`) |
+
+    Subgraph interface targets use `node_id` and the bare port name `handle` (e.g., `handle: "read1"`), without the node ID prefix.
+  </Accordion>
+</Accordions>
+
+## Does passing validation guarantee a successful run?
+
+Passing validation confirms that your **graph structure, port wiring, parameter formats, and scope rules** are sound, but validation does not run containers or execute scripts. Once you start a run, still double-check:
+
+- **Your data is actually there**: external files exist, glob patterns in ForEach or Read File Content match files, and referenced sample metadata fields are populated.
+- **Data types match the port**: validation checks that a port exists, not whether a file path, directory path, or plain string matches what the tool expects — follow each port's description.
+- **Scripts and tool options work at runtime**: inspect task logs and outputs in the run monitor to verify your script logic and tool parameters.
