@@ -14,12 +14,14 @@ After parsing, the original PDF, generated Markdown, and any extracted images ar
 [pdf_parser]
 engine = "local"
 batch_size = 5
+similarity_threshold = 0.5
 ```
 
 | Key | Default | Description |
 | --- | --- | --- |
 | `engine` | `local` | Use `local` for text-based PDFs, or `open_mineru` when OCR or image extraction is needed |
 | `batch_size` | `5` | Batch size when writing document chunks into the knowledge base |
+| `similarity_threshold` | `0.5` | Cosine similarity threshold (`-1` to `1`) for retaining relevant chunks when querying parsed PDFs |
 | `open_mineru.api_url` | `http://localhost:8000` | Open MinerU API root URL |
 | `open_mineru.timeout` | `600` | Request timeout in seconds |
 

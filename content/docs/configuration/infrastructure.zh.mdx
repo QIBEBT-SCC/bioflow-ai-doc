@@ -3,7 +3,7 @@ title: 基础设施服务
 description: 配置 PostgreSQL、Redis、RabbitMQ、对象存储和 Milvus
 ---
 
-以下服务均由部署目录中的 `docker-compose.yml` 管理。`auto-init` 会根据内置的 Docker 或 Podman 模板生成该文件，并确保宿主机端口与 `config.toml` 一致。默认本地部署无需手动修改连接地址。
+以下服务均由部署目录中的 `docker-compose.yml` 管理。`auto-init` 会根据内置的 Podman 或 Docker 模板生成该文件，并确保宿主机端口与 `config.toml` 一致。默认本地部署无需手动修改连接地址。使用 Podman 时，将下文命令中的 `docker compose` 替换为 `podman-compose` 即可。
 
 只有在需要修改密码、排查端口冲突，或将内置服务替换为外部实例时，才需要调整本页中的配置。
 
@@ -21,10 +21,11 @@ description: 配置 PostgreSQL、Redis、RabbitMQ、对象存储和 Milvus
 
 ```toml
 [persistent.database]
-db_url = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai"
+db_url         = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai"
+checkpoint_url = "postgresql://bioflow_ai:123456@127.0.0.1:5432/langchain"
 ```
 
-URL 格式：`postgresql+psycopg://USER:PASSWORD@HOST:PORT/DBNAME`
+URL 格式：`db_url` 使用 `postgresql+psycopg://USER:PASSWORD@HOST:PORT/DBNAME`，LangGraph `checkpoint_url` 使用 `postgresql://USER:PASSWORD@HOST:PORT/DBNAME`。
 
 ### docker-compose.yml
 
@@ -41,7 +42,7 @@ postgres-db:
 ### 修改密码
 
 1. 更新 `docker-compose.yml` 中的 `POSTGRES_PASSWORD`。
-2. 更新 `config.toml` 中 `db_url` 的密码字段。
+2. 同步更新 `config.toml` 中 `db_url` 与 `checkpoint_url` 的密码字段。
 3. 重新创建容器：
    ```bash
    docker compose up -d --force-recreate postgres-db
@@ -53,15 +54,16 @@ postgres-db:
 
 ### 解决端口冲突
 
-修改 `docker-compose.yml` 中的主机侧端口（例如 `"15432:5432"`），并同步更新 `db_url`：
+修改 `docker-compose.yml` 中的主机侧端口（例如 `"15432:5432"`），并同步更新 `db_url` 与 `checkpoint_url`：
 
 ```toml
-db_url = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:15432/bioflow_ai"
+db_url         = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:15432/bioflow_ai"
+checkpoint_url = "postgresql://bioflow_ai:123456@127.0.0.1:15432/langchain"
 ```
 
 ### 使用外部 PostgreSQL 实例
 
-将 `db_url` 指向外部主机，并在 `docker-compose.yml` 中注释掉 `postgres-db` 服务。
+将 `db_url` 与 `checkpoint_url` 指向外部主机，并在 `docker-compose.yml` 中注释掉 `postgres-db` 服务。
 
 </Accordion>
 
@@ -71,22 +73,20 @@ db_url = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:15432/bioflow_ai"
 
 ```toml
 [persistent.cache]
-llm_cache     = "redis://localhost:6379/0"
-monitor_cache = "redis://localhost:6379/2"
-api_cache     = "redis://localhost:6379/2"
+monitor_cache      = "redis://localhost:6379/2"
+api_cache          = "redis://localhost:6379/2"
 notification_cache = "redis://localhost:6379/2"
 ```
 
-三者共享同一个 Redis 实例，并通过数据库索引隔离。
+三者共享同一个 Redis 实例（数据库索引 `2`）。`[persistent.cache]` 还包含目录生成分布式锁参数（`catalog_generation_*`），详见 <DynamicLink href="/[lang]/docs/configuration">配置概览</DynamicLink>。
 
 | Key | DB 索引 | 用途 |
 | --- | --- | --- |
-| `llm_cache` | 0 | LLM 响应缓存 |
 | `monitor_cache` | 2 | 任务进度状态 |
-| `api_cache` | 2 | API 层缓存 |
+| `api_cache` | 2 | API 层缓存与代码助手会话 |
 | `notification_cache` | 2 | 通知状态缓存 |
 
-Celery 结果后端（索引 1）在 `[celery]` 下单独配置。
+Celery 结果后端（索引 `1`）配置在 `[persistent.database].celery_backend`。
 
 ### docker-compose.yml
 
@@ -98,7 +98,7 @@ redis-db:
 
 ### 解决端口冲突
 
-修改主机侧端口（例如 `"16379:6379"`），并更新 `config.toml` 中**所有** Redis URL：`llm_cache`、`monitor_cache`、`api_cache`、`notification_cache`、`[celery].backend` 和 `[develop].checkpoint_url`。
+修改主机侧端口（例如 `"16379:6379"`），并更新 `config.toml` 中**所有** Redis URL：`monitor_cache`、`api_cache`、`notification_cache` 以及 `[persistent.database].celery_backend`。
 
 ### 使用外部 Redis 实例
 
@@ -112,28 +112,28 @@ redis://:PASSWORD@HOST:PORT/DB
 
 </Accordion>
 
-<Accordion title="RabbitMQ  [celery]">
+<Accordion title="RabbitMQ  [persistent.database]">
 
 ### config.toml
 
 ```toml
-[celery]
-broker  = "amqp://bioflow_ai:123456@localhost:5672//"
-backend = "redis://localhost:6379/1"
+[persistent.database]
+celery_broker  = "amqp://bioflow_ai:123456@localhost:5672//"
+celery_backend = "redis://localhost:6379/1"
 ```
 
-- `broker` — AMQP 连接字符串。格式：`amqp://USER:PASSWORD@HOST:PORT//`
-- `backend` — Celery 任务结果使用的 Redis 数据库（索引 1）。
+- `celery_broker` — AMQP 连接字符串。格式：`amqp://USER:PASSWORD@HOST:PORT//`
+- `celery_backend` — Celery 任务结果使用的 Redis 数据库（索引 1）。
 
 ### docker-compose.yml
 
 ```yaml
 rabbitmq-db:
   environment:
-    RABBITMQ_DEFAULT_USER: bioflow_ai    # → broker 中的 user
-    RABBITMQ_DEFAULT_PASS: 123456        # → broker 中的 password
+    RABBITMQ_DEFAULT_USER: bioflow_ai    # → celery_broker 中的 user
+    RABBITMQ_DEFAULT_PASS: 123456        # → celery_broker 中的 password
   ports:
-    - "5672:5672"                        # → broker 中的 port
+    - "5672:5672"                        # → celery_broker 中的 port
 ```
 
 ### 修改密码
@@ -144,11 +144,11 @@ RabbitMQ 只会在首次启动时读取 `RABBITMQ_DEFAULT_PASS`。对已初始�
 docker compose exec rabbitmq-db rabbitmqctl change_password bioflow_ai NEW_PASSWORD
 ```
 
-然后更新 `config.toml` 中的 `broker`。当前 Compose 模板只映射 AMQP 端口 `5672`，未将 RabbitMQ 管理界面端口映射到宿主机。
+然后更新 `config.toml` 中的 `celery_broker`。当前 Compose 模板只映射 AMQP 端口 `5672`，未将 RabbitMQ 管理界面端口映射到宿主机。
 
 ### 解决端口冲突
 
-修改 `docker-compose.yml` 中的主机侧端口，并更新 `broker` URL 中的端口。
+修改 `docker-compose.yml` 中的主机侧端口，并更新 `celery_broker` URL 中的端口。
 
 </Accordion>
 

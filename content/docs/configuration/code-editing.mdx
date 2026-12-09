@@ -32,7 +32,7 @@ While a turn is queued, running, or waiting for review, the editor's source, dep
 The coding assistant shares the `agent` task queue and API-cache Redis instance, and idle sessions do not occupy workers. You can tune its timeouts in `config.toml`:
 
 ```toml
-[code_editing]
+[coding]
 session_ttl_seconds = 1800
 turn_timeout_seconds = 900
 worker_stale_seconds = 60
@@ -43,5 +43,7 @@ worker_stale_seconds = 60
 | `session_ttl_seconds` | `1800` (30 min) | Lifetime of a temporary session after the last action (heartbeats do not extend it) |
 | `turn_timeout_seconds` | `900` (15 min) | Maximum combined queue and execution time per turn |
 | `worker_stale_seconds` | `60` (60 s) | Time without a worker heartbeat before a turn is marked failed |
+
+`[coding]` also configures `python_index_url` and `cran_repository` package mirrors; see <DynamicLink href="/[lang]/docs/configuration">Configuration Overview</DynamicLink>.
 
 Each turn builds a fresh isolated temporary workspace from the current editor state and removes it once finished. Directories left behind by disconnected workers are automatically reclaimed after their lease expires (30 minutes by default).

@@ -14,12 +14,14 @@ PDF 解析器负责将上传的科研论文转换为 Markdown 并写入知识库
 [pdf_parser]
 engine = "local"
 batch_size = 5
+similarity_threshold = 0.5
 ```
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `engine` | `local` | 文本型 PDF 使用 `local`；需要 OCR 或图片提取时使用 `open_mineru` |
 | `batch_size` | `5` | 文档分块写入知识库时的批处理大小 |
+| `similarity_threshold` | `0.5` | 检索已解析 PDF 内容时保留相关文本块的余弦相似度阈值（`-1` 到 `1`） |
 | `open_mineru.api_url` | `http://localhost:8000` | Open MinerU API 根地址 |
 | `open_mineru.timeout` | `600` | 请求超时时间（秒） |
 

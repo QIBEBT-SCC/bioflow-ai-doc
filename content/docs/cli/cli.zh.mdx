@@ -29,55 +29,108 @@ uv run bioflow-ai init rebuild-index --help
 uv run bioflow-ai auto-init
 ```
 
-新部署推荐使用的统一入口。向导会依次完成 `config.toml` 配置与端口检查、部署资源释放（`presets/skills/`、`presets/sql/`）、Compose 容器启动、数据库建表、Embedding 与对话模型配置，以及系统预置数据与可选测试数据的初始化。
+新部署推荐使用的统一入口。向导会先检查外部网络连通性，再依次完成 `config.toml` 配置与端口检查、部署资源释放（`presets/skills/`、`presets/sql/`）、Compose 容器启动、数据库建表、Embedding 与对话模型配置，以及系统预置数据与可选测试数据的初始化，最后提供在后台一键启动后端服务的选项。
 
-向导会等待 PostgreSQL、RustFS 和 Milvus 就绪，但不会常驻运行后端进程。详细流程和重复运行说明请参阅 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
-
----
-
-## `api` — 启动 API 服务
-
-```bash
-uv run bioflow-ai api [OPTIONS]
-```
-
-使用 Uvicorn 启动 FastAPI 应用（同时内置工作流 Dispatcher）。服务默认监听 `config.toml` 中 `[network]` 配置的地址和端口（默认 `0.0.0.0:8000`）。
-
-| 选项 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--log` | `false` | 开启请求体日志中间件，用于调试请求内容 |
-
-请在独立终端中保持运行，或在生产环境中交由 `systemd`、`supervisord` 等进程管理器托管。
+向导会等待 PostgreSQL、RustFS 和 Milvus 就绪。详细流程和重复运行说明请参阅 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
 
 ---
 
-## `execution-worker` — 启动统一执行 Worker
+## `start` — 后台启动后端服务
 
 ```bash
-uv run bioflow-ai execution-worker [OPTIONS]
+uv run bioflow-ai start [SERVICES...] [OPTIONS]
 ```
 
-启动共享 Celery Worker，负责执行工作流 DAG 节点任务和资源准备任务。Worker 通过 `config.toml` 中 `[celery]` 配置的 RabbitMQ（broker）和 Redis（backend）接收并上报任务。
+在后台启动受管的 BioFlow AI 后端服务（`api`、`execution-worker`、`agent-worker`）并等待就绪。省略 `SERVICES` 时按顺序启动全部三个服务，也可传入一个或多个指定服务名。
+
+- `api`：启动 FastAPI 应用（内置工作流 Dispatcher），监听 `config.toml` 中 `[network]` 配置的地址和端口。
+- `execution-worker`：执行工作流 DAG 节点与资源准备任务；并发数由 `[worker.execution].concurrency`（默认 `4`）控制，Broker 和结果后端配置在 `[persistent.database]`。
+- `agent-worker`：在独立队列上处理 Web 端 AI 智能体任务；并发数由 `[worker.agent].concurrency`（默认 `4`）控制。
 
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `--concurrency` | `4` | 允许同时执行的任务并发数（最小为 `1`） |
+| `--log` | `false` | 开启 API 请求体日志中间件，用于调试请求内容 |
+| `--timeout` | `45.0` | 等待每个服务就绪的超时时间（秒，最小 `1.0`） |
+
+```bash
+# 后台启动全部后端服务
+uv run bioflow-ai start
+
+# 仅启动 API 并开启请求体日志
+uv run bioflow-ai start api --log
+```
 
 ---
 
-## `agent-worker` — 启动智能体 Worker
+## `stop` — 停止后端服务
 
 ```bash
-uv run bioflow-ai agent-worker [OPTIONS]
+uv run bioflow-ai stop [SERVICES...] [OPTIONS]
 ```
 
-启动专门处理 Web 端 AI 智能体任务的独立 Celery Worker。它消费独立队列，避免智能体运行占用工作流执行 Worker 的资源。
+优雅停止全部或指定的受管后端服务（发送 `SIGTERM`），若超过 `--timeout` 仍未退出则强制发送 `SIGKILL`。
 
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `--concurrency` | `1` | 允许同时执行的智能体任务数（最小为 `1`） |
+| `--timeout` | `15.0` | 等待优雅退出的超时时间（秒，最小 `0.0`） |
+| `-f, --force` | `false` | 直接发送 `SIGKILL`，跳过优雅退出等待 |
 
-完整使用平台功能时，请同时保持 `api`、`execution-worker` 和 `agent-worker` 三个进程运行。
+---
+
+## `restart` — 重启后端服务
+
+```bash
+uv run bioflow-ai restart [SERVICES...] [OPTIONS]
+```
+
+停止并在后台重新启动全部或指定的受管后端服务。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--log / --no-log` | 保持原设置 | 开启或关闭 API 请求体日志（省略时沿用当前状态） |
+| `--stop-timeout` | `15.0` | 停止阶段等待优雅退出的超时时间（秒） |
+| `--start-timeout` | `45.0` | 启动阶段等待服务就绪的超时时间（秒） |
+
+```bash
+# 重启全部服务
+uv run bioflow-ai restart
+
+# 修改 config.toml 后仅重启 execution-worker
+uv run bioflow-ai restart execution-worker
+```
+
+---
+
+## `status` — 查看后端服务状态
+
+```bash
+uv run bioflow-ai status [SERVICES...]
+```
+
+显示 `api`、`execution-worker` 和 `agent-worker` 的运行状态表，包括运行状态、API `/health` 检查、PID、运行时长、端口/并发配置以及日志文件路径（`log/services/<service>.log`）。
+
+---
+
+## `logs` — 查看或实时跟踪服务日志
+
+```bash
+uv run bioflow-ai logs [SERVICE] [OPTIONS]
+```
+
+查看指定服务（`api`、`execution-worker` 或 `agent-worker`）的日志尾部或实时输出；省略 `SERVICE` 时汇总显示全部服务日志。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-n, --lines` | `50` | 显示末尾日志行数（最小 `1`） |
+| `-f, --follow` | `false` | 实时跟踪日志输出（按 `Ctrl+C` 退出） |
+
+```bash
+# 实时跟踪全部后端服务日志
+uv run bioflow-ai logs -f
+
+# 查看 API 最近 100 行日志
+uv run bioflow-ai logs api -n 100
+```
 
 ---
 
@@ -111,7 +164,7 @@ uv run bioflow-ai init system-init
 uv run bioflow-ai init create-admin
 ```
 
-当用户表为空时，交互式输入首个管理员的邮箱、用户名和密码。如果数据库中已存在用户，命令会直接退出且不做修改。
+当用户表为空时，交互式输入首个管理员的邮箱（`Administrator email`）与密码（`Administrator password`），用户名会自动取邮箱前缀。如果数据库中已存在用户，命令会直接退出且不做修改。
 
 ---
 

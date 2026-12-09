@@ -13,6 +13,7 @@ uv run bioflow-ai auto-init
 
 <Cards>
   <Card title="自动初始化" href="/zh/docs/configuration/initialization" description="查看各项提示、默认值和初始化阶段" />
+  <Card title="配置 Rootless 容器环境" href="/zh/docs/configuration/rootless-containers" description="安装 rootless Podman（推荐）或配置 Rootless Docker" />
   <Card title="基础设施服务" href="/zh/docs/configuration/infrastructure" description="PostgreSQL、Redis、RabbitMQ、RustFS 和 Milvus" />
   <Card title="PDF 解析器" href="/zh/docs/configuration/pdf-parser" description="配置本地 PDF 解析器或 Open MinerU 服务" />
   <Card title="知识库" href="/zh/docs/configuration/knowledge-base" description="配置 Milvus 和嵌入模型 API" />
@@ -27,7 +28,7 @@ NETWORK__PORT=8100
 PERSISTENT__DATABASE__DB_URL='postgresql+psycopg://user:pass@host:5432/db'
 ```
 
-TOML 中的字段名统一使用小写，未识别的字段会被自动忽略。
+TOML 中的字段名统一使用小写，未识别的字段会被自动忽略；升级版本时建议清理已废弃的配置段（如 `[docker]`、`[celery]`、`[develop]`、`[code_editing]` 和 `[persistent.resource]`）。
 
 ## 安全 `[security]`
 
@@ -57,79 +58,6 @@ cookie_samesite = "lax"
 
 `auto-init` 会自动生成并写入随机的 `secret_key`，无需手动设置。生产环境务必使用 HTTPS 并开启 `cookie_secure = true`（`SameSite=None` 同样依赖安全 Cookie），且不要将生产配置或密钥提交到代码仓库。更多说明见 <DynamicLink href="/[lang]/docs/configuration/authentication">登录、会话与角色</DynamicLink>。
 
-## 网络 `[network]`
-
-```toml
-[network]
-host = "0.0.0.0"
-port = 8000
-cors_origins = ["http://localhost:3000"]
-use_proxy = false
-proxy_type = "http"
-proxy_host = "localhost"
-proxy_port = 7890
-```
-
-| Key | 说明 |
-| --- | --- |
-| `host` | API 监听地址。默认绑定所有接口，使容器化 Web UI 能访问宿主机 API。 |
-| `port` | API 端口；向导会在冲突时自动调整。 |
-| `cors_origins` | 允许浏览器跨域访问 API 的来源列表。 |
-| `use_proxy` | 是否为测试数据下载和支持代理的外部请求启用代理。 |
-| `proxy_type` | `http` 或 `socks5`。 |
-| `proxy_host` / `proxy_port` | 代理主机和端口。 |
-
-生成 Compose 时，向导会自动将 Web UI 的 `BACKEND_API_URL` 同步到实际 API 端口。
-
-## 本地存储 `[persistent.storage]`
-
-```toml
-[persistent.storage]
-storage_path = "./storage"
-genome_path = "./storage/genome"
-bio_db_path = "./storage/bio_dbs"
-test_data_path = "./testdata"
-```
-
-| Key | 说明 |
-| --- | --- |
-| `storage_path` | 上传文件和分析数据的本地根目录。 |
-| `genome_path` | 参考基因组目录。 |
-| `bio_db_path` | 生物信息学数据库目录。 |
-| `test_data_path` | 自动初始化测试数据的目标目录。 |
-
-相对路径以启动命令时的当前部署目录为基准。S3/RustFS 配置见 <DynamicLink href="/[lang]/docs/configuration/infrastructure">基础设施服务</DynamicLink>。
-
-## 任务资源 `[persistent.resource]`
-
-```toml
-[persistent.resource]
-max_thread = 8
-max_mem = "4G"
-```
-
-`max_thread` 和 `max_mem` 是工作流工具的默认资源上限，不代表 API 或 Worker 进程本身的硬限制。
-
-## 容器运行时 `[docker]`
-
-```toml
-[docker]
-container = "docker"
-username = ""
-password = ""
-enable_gpu = false
-gpu_devices = "all"
-```
-
-| Key | 说明 |
-| --- | --- |
-| `container` | `docker` 或 `podman`。向导据此选择 Compose 模板和工具容器后端。 |
-| `username` / `password` | docker.io 拉取认证；公共镜像通常可以留空。 |
-| `enable_gpu` | 是否向工具容器传递 GPU。 |
-| `gpu_devices` | `all` 或逗号分隔的设备编号，例如 `0,1`。 |
-
-Podman 还需要 Python 可选依赖和 Podman socket，详见[使用 Podman](/docs/configuration/using-podman)。
-
 ## 日志 `[logger]`
 
 ```toml
@@ -143,29 +71,241 @@ log_retention = "1 week"
 log_rotation = "10 MB"
 ```
 
-日志级别可选 `DEBUG`、`INFO`、`WARNING` 或 `ERROR`。`log_retention` 和 `log_rotation` 控制日志文件保留与轮转。
+日志级别可选 `DEBUG`、`INFO`、`WARNING` 或 `ERROR`（`error_level` 固定为 `ERROR`）。`log_retention` 和 `log_rotation` 控制日志文件保留与轮转。
 
-## 其他配置段
-
-| 配置段 | 用途 |
-| --- | --- |
-| `[persistent.database]` | PostgreSQL 连接地址 |
-| `[persistent.cache]` | LLM、监控、API 和通知 Redis 缓存 |
-| `[persistent.storage.s3]` | RustFS 或其他 S3-compatible 对象存储 |
-| `[celery]` | RabbitMQ broker 和 Redis 结果后端 |
-| `[knowledge_base]` | Milvus 与嵌入模型 API |
-| `[pdf_parser]` | PDF 解析引擎和超时 |
-| `[develop]` | LangGraph checkpoint Redis 地址 |
-
-这些段的地址会在初始化端口冲突时自动同步。手动修改基础设施端口时，必须同时更新 Compose 的宿主机端口。
-
-## 内置代码助手 `[code_editing]`
+## 网络 `[network]`
 
 ```toml
-[code_editing]
+[network]
+host = "0.0.0.0"
+port = 8000
+cors_origins = ["http://localhost:3000"]
+use_proxy = false
+proxy_type = "http"
+proxy_host = "localhost"
+proxy_port = 7890
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `host` | `"0.0.0.0"` | API 监听地址。默认绑定所有接口，使容器化 Web UI 能访问宿主机 API。 |
+| `port` | `8000` | API 端口；`auto-init` 会在冲突时自动顺延。 |
+| `cors_origins` | `["http://localhost:3000"]` | 允许浏览器跨域访问 API 的来源列表。 |
+| `use_proxy` | `false` | 是否为出站请求、Podman 镜像预拉取及测试数据下载启用代理。 |
+| `proxy_type` | `"http"` | `http` 或 `socks5`。 |
+| `proxy_host` / `proxy_port` | `"localhost"` / `7890` | 代理主机和端口。 |
+
+生成 Compose 时，`auto-init` 会自动将 Web UI 的 `BACKEND_API_URL` 同步到实际 API 端口。
+
+## 持久化配置 `[persistent.*]`
+
+### 数据库与 Celery `[persistent.database]`
+
+```toml
+[persistent.database]
+db_url = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai"
+checkpoint_url = "postgresql://bioflow_ai:123456@127.0.0.1:5432/langchain"
+celery_broker = "amqp://bioflow_ai:123456@localhost:5672//"
+celery_backend = "redis://localhost:6379/1"
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `db_url` | `postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai` | 主应用 PostgreSQL 数据库连接地址。 |
+| `checkpoint_url` | `postgresql://bioflow_ai:123456@127.0.0.1:5432/langchain` | LangGraph 智能体 Checkpoint 使用的 PostgreSQL 地址。 |
+| `celery_broker` | `amqp://bioflow_ai:123456@localhost:5672//` | `execution-worker` 与 `agent-worker` 使用的 RabbitMQ AMQP Broker 地址。 |
+| `celery_backend` | `redis://localhost:6379/1` | Celery 任务结果存储使用的 Redis 地址。 |
+
+### 缓存与分布式锁 `[persistent.cache]`
+
+```toml
+[persistent.cache]
+monitor_cache = "redis://localhost:6379/2"
+api_cache = "redis://localhost:6379/2"
+notification_cache = "redis://localhost:6379/2"
+catalog_generation_key_prefix = "bioflow:catalog-generation"
+catalog_generation_lock_timeout_seconds = 900
+catalog_generation_lock_renew_interval_seconds = 300
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `monitor_cache` | `redis://localhost:6379/2` | 任务进度监控状态使用的 Redis 地址。 |
+| `api_cache` | `redis://localhost:6379/2` | API 层与代码助手临时会话使用的 Redis 地址。 |
+| `notification_cache` | `redis://localhost:6379/2` | 通知事件与状态缓存使用的 Redis 地址。 |
+| `catalog_generation_key_prefix` | `"bioflow:catalog-generation"` | 目录生成分布式锁的 Redis Key 前缀。 |
+| `catalog_generation_lock_timeout_seconds` | `900` | 目录生成分布式锁的超时时间（秒）。 |
+| `catalog_generation_lock_renew_interval_seconds` | `300` | 后台锁续期的时间间隔（秒）。 |
+
+### 本地与对象存储 `[persistent.storage]`
+
+```toml
+[persistent.storage]
+storage_path = "./storage"
+genome_path = "./storage/genome"
+bio_db_path = "./storage/bio_dbs"
+test_data_path = "./testdata"
+
+[persistent.storage.s3]
+endpoint = "http://localhost:9000"
+region = "us-east-1"
+bucket = "bioflow-ai"
+access_key = "minioadmin"
+secret_key = "minioadmin"
+use_ssl = true
+presign_expire = 3600
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `storage_path` | `"./storage"` | 上传文件和分析数据的本地根目录。 |
+| `genome_path` | `"./storage/genome"` | 参考基因组目录。 |
+| `bio_db_path` | `"./storage/bio_dbs"` | 生物信息学数据库目录。 |
+| `test_data_path` | `"./testdata"` | 自动初始化测试数据的目标目录。 |
+
+相对路径以启动命令时的当前部署目录为基准。PostgreSQL、Redis、RabbitMQ 与 S3/RustFS 的详细配置见 <DynamicLink href="/[lang]/docs/configuration/infrastructure">基础设施服务</DynamicLink>。
+
+## 容器运行时 `[container]`
+
+```toml
+[container]
+engine = "podman" # "docker" 或 "podman"（代码默认值："docker"；Linux 上推荐使用 "podman"）
+enable_gpu = false
+gpu_devices = "all"
+
+[[container.logins]]
+registry = "docker.io"
+username = ""
+password = ""
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `engine` | `"docker"` | `"docker"` 或 `"podman"`。向导据此选择 Compose 模板与工具容器后端；Linux 上推荐设为 `"podman"`。 |
+| `enable_gpu` | `false` | 是否向工具容器传递 GPU。 |
+| `gpu_devices` | `"all"` | `"all"` 或逗号分隔的设备编号，例如 `"0,1"`。 |
+| `[[container.logins]]` | `[]` | 容器镜像仓库凭据列表（`registry`、`username`、`password`）。`auto-init` 会写入一条 `docker.io` 占位条目，可按需补充或追加 `ghcr.io`、`quay.io` 及私有仓库条目（`index.docker.io`、`registry-1.docker.io`、`hub.docker.com` 会自动归一化为 `docker.io`）。 |
+
+使用 Podman 需要安装 `--extra podman`、`podman-compose` 并启用 rootless `podman.socket`；使用 Docker 时建议配置 Rootless Docker。详见 <DynamicLink href="/[lang]/docs/configuration/rootless-containers">配置 Rootless 容器环境</DynamicLink>。
+
+## 代码运行与镜像源 `[coding]`
+
+```toml
+[coding]
+python_index_url = "https://pypi.org/simple"
+cran_repository = "https://cloud.r-project.org"
 session_ttl_seconds = 1800
 turn_timeout_seconds = 900
 worker_stale_seconds = 60
 ```
 
-分别控制临时会话有效期、单轮执行及排队超时、执行任务的心跳超时。模型使用 LLM 管理页分配的 Coding 角色，详见 <DynamicLink href="/[lang]/docs/configuration/code-editing">内置代码助手</DynamicLink>。
+| Key | 默认值 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `python_index_url` | `"https://pypi.org/simple"` | 合法 HTTP(S) URL | 为 CODE 节点、代码助手工作区及下游分析环境安装 Python 依赖时使用的 PyPI 源（例如 `https://pypi.tuna.tsinghua.edu.cn/simple`）。 |
+| `cran_repository` | `"https://cloud.r-project.org"` | 合法 HTTP(S) URL | 安装 R 依赖时使用的 CRAN 镜像源（例如 `https://mirrors.tuna.tsinghua.edu.cn/CRAN`）。 |
+| `session_ttl_seconds` | `1800` | `>= 60` | 代码助手最后一次交互后的临时会话有效期（秒）。 |
+| `turn_timeout_seconds` | `900` | `>= 10` | 代码助手单轮请求的排队与执行总超时（秒）。 |
+| `worker_stale_seconds` | `60` | `>= 10` | 代码助手任务超过该时间未收到 Worker 心跳时标记为失败（秒）。 |
+
+详见 <DynamicLink href="/[lang]/docs/configuration/code-editing">内置代码助手</DynamicLink>。
+
+## Worker 调度与超时 `[worker.*]`
+
+### 执行 Worker `[worker.execution]`
+
+```toml
+[worker.execution]
+concurrency = 4
+heartbeat_timeout = 300
+max_parallel_items = 4
+```
+
+| Key | 默认值 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `concurrency` | `4` | `>= 1` | `execution-worker` 同时执行的工作流与资源任务并发数。 |
+| `heartbeat_timeout` | `300` | `>= 90` | 运行中的工作流节点超过该时间未上报心跳时标记为失败（Worker 每 30 秒上报一次）。 |
+| `max_parallel_items` | `4` | `>= 1` | 每个 `ForEach` 节点允许同时运行的子项上限（由 API 进程内的工作流 Dispatcher 控制）。 |
+
+### 智能体 Worker `[worker.agent]`
+
+```toml
+[worker.agent]
+concurrency = 4
+heartbeat_timeout = 180
+```
+
+| Key | 默认值 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `concurrency` | `4` | `>= 1` | `agent-worker` 同时执行的 LangGraph 智能体任务并发数。 |
+| `heartbeat_timeout` | `180` | `>= 60` | 运行中的智能体任务超过该时间未上报心跳时标记为失败（Worker 每 10 秒上报一次）。 |
+
+### 智能体容器 Shell 超时 `[worker.agent.shell]`
+
+```toml
+[worker.agent.shell]
+min_timeout = 10
+inspection_default_timeout = 30
+inspection_max_timeout = 300
+coding_default_timeout = 45
+coding_max_timeout = 600
+trial_default_timeout = 60
+trial_max_timeout = 1800
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `min_timeout` | `10` | 智能体容器 `shell` 工具允许设置的最小超时时间（秒，`>= 1`）。 |
+| `inspection_default_timeout` / `inspection_max_timeout` | `30` / `300` | 只读数据与工作区检查命令的默认与最大超时（秒）。 |
+| `coding_default_timeout` / `coding_max_timeout` | `45` / `600` | 代码助手与下游分析命令的默认与最大超时（秒）。 |
+| `trial_default_timeout` / `trial_max_timeout` | `60` / `1800` | 工作流与工具试运行命令的默认与最大超时（秒）。 |
+
+每一档超时都必须满足 `min_timeout <= *_default_timeout <= *_max_timeout`。
+
+## 知识库 `[knowledge_base]`
+
+```toml
+[knowledge_base]
+milvus_url = "http://localhost:19530"
+embedding_model = "Qwen/Qwen3-Embedding-4B"
+base_url = "https://api.siliconflow.cn/v1/"
+api_key = ""
+timeout = 60
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `milvus_url` | `"http://localhost:19530"` | Milvus 服务地址（`auto-init` 端口冲突时会自动顺延更新）。 |
+| `embedding_model` | `"Qwen/Qwen3-Embedding-4B"` | 向量化模型 ID。 |
+| `base_url` | `"https://api.siliconflow.cn/v1/"` | OpenAI 兼容的 Embedding API 根地址。 |
+| `api_key` | `""` | Embedding 服务密钥。 |
+| `timeout` | `60` | 请求超时时间（秒）。 |
+
+详见 <DynamicLink href="/[lang]/docs/configuration/knowledge-base">知识库</DynamicLink>。
+
+## PDF 解析器 `[pdf_parser]`
+
+```toml
+[pdf_parser]
+engine = "local"
+batch_size = 5
+similarity_threshold = 0.5
+
+[pdf_parser.mineru]
+api_url = "https://api.mineru.app"
+api_key = ""
+timeout = 600
+
+[pdf_parser.open_mineru]
+api_url = "http://localhost:8000"
+timeout = 600
+```
+
+| Key | 默认值 | 说明 |
+| --- | --- | --- |
+| `engine` | `"local"` | 解析引擎（`local`、`open_mineru`、`mineru`、`doc2x` 或 `grobid`；当前运行时实现 `local` 与 `open_mineru`）。 |
+| `batch_size` | `5` | 将解析后的 PDF 分块写入 Milvus 时的批处理大小。 |
+| `similarity_threshold` | `0.5` | 检索已解析 PDF 内容时保留相关文本块的余弦相似度阈值（范围 `-1` 到 `1`）。 |
+| `[pdf_parser.mineru]` | `https://api.mineru.app`、`timeout = 600` | MinerU 云端 API 地址、密钥与超时（秒）。 |
+| `[pdf_parser.open_mineru]` | `http://localhost:8000`、`timeout = 600` | 自托管 Open MinerU 服务地址与超时（秒）。 |
+
+详见 <DynamicLink href="/[lang]/docs/configuration/pdf-parser">PDF 解析器</DynamicLink>。

@@ -4,7 +4,7 @@
     "index",
     "initialization",
     "authentication",
-    "using-podman",
+    "rootless-containers",
     "infrastructure",
     "clipboard",
     "pdf-parser",

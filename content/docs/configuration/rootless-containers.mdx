@@ -1,0 +1,245 @@
+---
+title: Setup Rootless Container Environment
+description: Install rootless Podman (recommended) or configure Rootless Docker for BioFlow AI
+---
+
+BioFlow AI runs bioinformatics tool containers as container `root` (`user="0:0"`) to avoid image-specific UID permission mismatches. Using a **rootless** container runtime maps container `root` to your unprivileged host user via user namespaces, so analysis outputs written to bind-mounted directories stay owned by your host user instead of host `root`.
+
+At runtime, BioFlow AI checks whether the connected Podman service or Docker daemon is running in rootless mode and logs a warning if a rootful daemon is detected. **Podman** is recommended by default on Linux because it is natively rootless, daemonless, and `auto-init` automatically passes your configured proxy when pulling images; **Rootless Docker** is also supported.
+
+<Callout type="info">
+  This guide targets Linux. On macOS and Windows, containers typically run inside a virtual machine (Podman machine or Docker Desktop), where host networking and mount paths differ.
+</Callout>
+
+## Option 1: Podman (Recommended)
+
+### Install Podman and `podman-compose`
+
+Install Podman together with `podman-compose`:
+
+```bash tab="Ubuntu / Debian"
+sudo apt update
+sudo apt install -y podman podman-compose
+```
+
+```bash tab="Fedora"
+sudo dnf install -y podman podman-compose
+```
+
+```bash tab="Arch Linux"
+sudo pacman -S podman podman-compose
+```
+
+Verify that both binaries are available and that Podman runs in rootless mode:
+
+```bash
+podman --version
+podman-compose version
+podman info --format '{{.Host.Security.Rootless}}'
+```
+
+`podman info` should print `true` (your user must also have `/etc/subuid` and `/etc/subgid` ranges configured, which modern distributions usually set up automatically when creating a user). `auto-init` invokes `podman-compose` directly.
+
+### Enable the rootless Podman socket
+
+Enable the systemd user socket so the backend can communicate with Podman:
+
+```bash
+systemctl --user enable --now podman.socket
+loginctl enable-linger "$USER"
+```
+
+Enabling lingering (`loginctl enable-linger`) ensures your user systemd services and running containers survive after you log out of an SSH session.
+
+Verify that the socket exists and responds:
+
+```bash
+podman info
+ls -l /run/user/$(id -u)/podman/podman.sock
+```
+
+If systemd user services are unavailable in your environment, start the socket manually for the current session:
+
+```bash
+podman system service --time=0 unix:///run/user/$(id -u)/podman/podman.sock
+```
+
+<Callout type="warn">
+  Run the BioFlow AI backend processes and the Podman socket as the same user. When managing the backend with systemd, preserve `XDG_RUNTIME_DIR` so the backend can locate `/run/user/$(id -u)/podman/podman.sock`.
+</Callout>
+
+### Install BioFlow AI with `--extra podman`
+
+Include `--extra podman` so the Python backend includes the `podman` client library needed to launch tool containers:
+
+```bash tab="Standard install (recommended)"
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add --extra podman bioflow-ai
+```
+
+```bash tab="From source"
+uv sync --extra podman
+```
+
+### Initialize with `auto-init`
+
+From your deployment directory:
+
+```bash
+uv run bioflow-ai auto-init
+```
+
+Select `podman` at the `Container engine` prompt. The wizard will:
+
+1. Write `engine = "podman"` under `[container]` in `config.toml`.
+2. Generate `docker-compose.yml` from the bundled Podman template, syncing occupied ports and the Web UI `BACKEND_API_URL`.
+3. Pre-pull infrastructure images with `podman-compose -f docker-compose.yml pull` (using the `[network]` proxy in `config.toml` if enabled, without leaking proxy variables into running containers).
+4. Run `milvus-volume-init` and `rustfs-volume-init` via `--profile volume-init run --rm -T --no-deps` to prepare volume ownership, then start the long-running services with `up -d`.
+5. Wait for PostgreSQL, RustFS, and Milvus to pass health checks before continuing to database preparation, model configuration, preset data import, and background service startup.
+
+### Everyday commands
+
+```bash
+podman-compose ps
+podman-compose logs -f standalone
+podman-compose up -d
+```
+
+---
+
+## Option 2: Rootless Docker
+
+If you prefer Docker, configure **Rootless Docker** so containers and bind-mounted analysis files run under your unprivileged user rather than the system `root` daemon.
+
+### Install Docker Engine, Compose plugin, and rootless prerequisites
+
+Install Docker Engine with the Docker Compose plugin (`docker compose`), along with the host prerequisites required for rootless networking and UID mapping (`uidmap`, `dbus-user-session`, and `slirp4netns` or `pasta`). See the official [Docker Rootless mode documentation](https://docs.docker.com/engine/security/rootless/) for distribution-specific package names.
+
+If a system-wide (rootful) Docker daemon is running, disable it first so it does not conflict:
+
+```bash
+sudo systemctl disable --now docker.service docker.socket
+```
+
+Then run the rootless setup tool as your **non-root user** (without `sudo`):
+
+```bash
+dockerd-rootless-setuptool.sh install
+```
+
+### Configure `DOCKER_HOST` and enable the user daemon
+
+The Python backend connects via `docker.from_env()`, which reads the `DOCKER_HOST` environment variable rather than Docker CLI contexts alone. Export `DOCKER_HOST` in your shell profile (`~/.bashrc` or `~/.zshrc`) and reload your shell:
+
+```bash
+export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+```
+
+Enable the user Docker daemon and lingering so containers persist across SSH sessions:
+
+```bash
+systemctl --user enable --now docker
+loginctl enable-linger "$USER"
+```
+
+Verify that Docker is running in rootless mode and that the Compose plugin is installed:
+
+```bash
+docker info --format '{{.SecurityOptions}}'
+docker compose version
+```
+
+The `SecurityOptions` output should include `name=rootless`.
+
+### Install BioFlow AI for Docker
+
+```bash tab="Standard install"
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add bioflow-ai
+```
+
+```bash tab="From source"
+uv sync
+```
+
+### Proxy configuration for Rootless Docker
+
+Docker pulls images through the `dockerd` daemon and does not read proxy settings from `config.toml`. When `use_proxy = true` in `config.toml`, `auto-init` inspects `docker info` and warns if the daemon has no HTTP/HTTPS proxy or registry mirror configured.
+
+To configure a proxy for Rootless Docker, create a systemd user drop-in at `~/.config/systemd/user/docker.service.d/http-proxy.conf`:
+
+```ini
+[Service]
+Environment="HTTP_PROXY=http://127.0.0.1:7890"
+Environment="HTTPS_PROXY=http://127.0.0.1:7890"
+Environment="NO_PROXY=localhost,127.0.0.1"
+```
+
+Reload and restart the user daemon:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart docker
+```
+
+Alternatively, configure registry mirrors in `~/.docker/config.json`.
+
+### Initialize with `auto-init`
+
+Make sure `DOCKER_HOST` is exported in the terminal where you run initialization and backend services:
+
+```bash
+uv run bioflow-ai auto-init
+```
+
+Select `docker` at the `Container engine` prompt (`[container].engine = "docker"`). The wizard generates `docker-compose.yml` from the bundled Docker template and runs `docker compose -f docker-compose.yml up -d`.
+
+---
+
+## Switching container engines
+
+To switch between Podman and Rootless Docker later:
+
+- Rerun `uv run bioflow-ai auto-init` and select the new engine at `Container engine`, **or**
+- Change `[container].engine` (`"podman"` or `"docker"`) in `config.toml` and rerun `uv run bioflow-ai auto-init` while keeping the existing configuration.
+
+The wizard will regenerate `docker-compose.yml` from the matching template.
+
+## Troubleshooting
+
+### Backend cannot reach the Podman API
+
+```bash
+systemctl --user status podman.socket
+echo "$XDG_RUNTIME_DIR"
+ls -l /run/user/$(id -u)/podman/podman.sock
+```
+
+Make sure the user running `bioflow-ai` services owns and has read/write access to the socket.
+
+### Backend warns `Docker daemon mode: rootful`
+
+Verify that `DOCKER_HOST` is set in the environment where `bioflow-ai` runs and points to your user socket rather than `/var/run/docker.sock`:
+
+```bash
+echo "$DOCKER_HOST"
+# Expected: unix:///run/user/<uid>/docker.sock
+docker info --format '{{.SecurityOptions}}'
+```
+
+If you changed `DOCKER_HOST`, restart the backend services with `uv run bioflow-ai restart`.
+
+### Compose command is unavailable
+
+Check the Compose tool for your chosen engine:
+
+```bash
+podman-compose --version   # For Podman
+docker compose version     # For Rootless Docker
+```
+
+### Web UI cannot reach the API
+
+Confirm that backend services are running (`uv run bioflow-ai status`) and `[network].host` is set to `"0.0.0.0"`. If you changed `[network].port` manually after initialization, update `BACKEND_API_URL` under `web-ui` in `docker-compose.yml` to match.

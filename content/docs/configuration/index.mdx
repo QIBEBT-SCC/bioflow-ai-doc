@@ -13,6 +13,7 @@ Without `config.toml`, the API, workers, and management commands that depend on 
 
 <Cards>
   <Card title="Automatic Initialization" href="/docs/configuration/initialization" description="Review every prompt, default, and initialization stage" />
+  <Card title="Setup Rootless Container Environment" href="/docs/configuration/rootless-containers" description="Configure rootless Podman (recommended) or Rootless Docker" />
   <Card title="Infrastructure Services" href="/docs/configuration/infrastructure" description="PostgreSQL, Redis, RabbitMQ, RustFS, and Milvus" />
   <Card title="PDF Parser" href="/docs/configuration/pdf-parser" description="Configure local PDF parsing or an Open MinerU service" />
   <Card title="Knowledge Base" href="/docs/configuration/knowledge-base" description="Configure Milvus and the embedding model API" />
@@ -27,7 +28,7 @@ NETWORK__PORT=8100
 PERSISTENT__DATABASE__DB_URL='postgresql+psycopg://user:pass@host:5432/db'
 ```
 
-TOML field names are lowercase. Unknown fields are ignored, so remove retired settings when upgrading.
+TOML field names are lowercase. Unknown fields are ignored, so remove retired settings (such as `[docker]`, `[celery]`, `[develop]`, `[code_editing]`, or `[persistent.resource]`) when upgrading.
 
 ## Security `[security]`
 
@@ -57,79 +58,6 @@ cookie_samesite = "lax"
 
 `auto-init` generates and persists a random `secret_key` automatically. In production, always serve over HTTPS with `cookie_secure = true` (`SameSite=None` also requires secure cookies) and keep production configs and secrets out of version control. See <DynamicLink href="/[lang]/docs/configuration/authentication">Authentication and Roles</DynamicLink>.
 
-## Network `[network]`
-
-```toml
-[network]
-host = "0.0.0.0"
-port = 8000
-cors_origins = ["http://localhost:3000"]
-use_proxy = false
-proxy_type = "http"
-proxy_host = "localhost"
-proxy_port = 7890
-```
-
-| Key | Description |
-| --- | --- |
-| `host` | API listen address. The default binds all interfaces so the containerised Web UI can reach the host API. |
-| `port` | API port; the wizard changes it automatically when occupied. |
-| `cors_origins` | Browser origins allowed to call the API. |
-| `use_proxy` | Enables the proxy for test-data downloads and supported external requests. |
-| `proxy_type` | `http` or `socks5`. |
-| `proxy_host` / `proxy_port` | Proxy host and port. |
-
-When generating Compose, the wizard synchronises the Web UI `BACKEND_API_URL` with the actual API port.
-
-## Local storage `[persistent.storage]`
-
-```toml
-[persistent.storage]
-storage_path = "./storage"
-genome_path = "./storage/genome"
-bio_db_path = "./storage/bio_dbs"
-test_data_path = "./testdata"
-```
-
-| Key | Description |
-| --- | --- |
-| `storage_path` | Local root for uploaded files and analysis data. |
-| `genome_path` | Reference genome directory. |
-| `bio_db_path` | Bioinformatics database directory. |
-| `test_data_path` | Destination for test data downloaded by automatic initialisation. |
-
-Relative paths are resolved from the deployment directory where the command is run. See <DynamicLink href="/[lang]/docs/configuration/infrastructure">Infrastructure Services</DynamicLink> for S3/RustFS settings.
-
-## Task resources `[persistent.resource]`
-
-```toml
-[persistent.resource]
-max_thread = 8
-max_mem = "4G"
-```
-
-`max_thread` and `max_mem` are default workflow-tool limits, not hard limits on the API or worker processes themselves.
-
-## Container runtime `[docker]`
-
-```toml
-[docker]
-container = "docker"
-username = ""
-password = ""
-enable_gpu = false
-gpu_devices = "all"
-```
-
-| Key | Description |
-| --- | --- |
-| `container` | `docker` or `podman`. The wizard uses it to select the Compose template and tool-container backend. |
-| `username` / `password` | docker.io pull credentials; usually blank for public images. |
-| `enable_gpu` | Pass GPUs to tool containers. |
-| `gpu_devices` | `all` or comma-separated device IDs such as `0,1`. |
-
-Podman also needs the optional Python dependency and Podman socket. See [Using Podman](/docs/configuration/using-podman).
-
 ## Logging `[logger]`
 
 ```toml
@@ -143,29 +71,241 @@ log_retention = "1 week"
 log_rotation = "10 MB"
 ```
 
-Log levels accept `DEBUG`, `INFO`, `WARNING`, or `ERROR`. `log_retention` and `log_rotation` control log-file retention and rotation.
+Log levels accept `DEBUG`, `INFO`, `WARNING`, or `ERROR` (`error_level` is fixed at `ERROR`). `log_retention` and `log_rotation` control log-file retention and rotation.
 
-## Other sections
-
-| Section | Purpose |
-| --- | --- |
-| `[persistent.database]` | PostgreSQL connection URL |
-| `[persistent.cache]` | LLM, monitor, API, and notification Redis caches |
-| `[persistent.storage.s3]` | RustFS or another S3-compatible object store |
-| `[celery]` | RabbitMQ broker and Redis result backend |
-| `[knowledge_base]` | Milvus and embedding model API |
-| `[pdf_parser]` | PDF parser engine and timeout |
-| `[develop]` | LangGraph checkpoint Redis URL |
-
-The wizard synchronises these URLs when a default infrastructure port is occupied. When changing infrastructure ports manually, update the Compose host port at the same time.
-
-## Built-in coding assistant `[code_editing]`
+## Network `[network]`
 
 ```toml
-[code_editing]
+[network]
+host = "0.0.0.0"
+port = 8000
+cors_origins = ["http://localhost:3000"]
+use_proxy = false
+proxy_type = "http"
+proxy_host = "localhost"
+proxy_port = 7890
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `host` | `"0.0.0.0"` | API listen address. The default binds all interfaces so the containerized Web UI can reach the host API. |
+| `port` | `8000` | API port; `auto-init` shifts it automatically when occupied. |
+| `cors_origins` | `["http://localhost:3000"]` | Browser origins allowed to call the API. |
+| `use_proxy` | `false` | Enables the proxy for outbound requests, Podman image pre-pulls, and test-data downloads. |
+| `proxy_type` | `"http"` | `http` or `socks5`. |
+| `proxy_host` / `proxy_port` | `"localhost"` / `7890` | Proxy host and port. |
+
+When generating Compose, `auto-init` synchronizes the Web UI `BACKEND_API_URL` with the actual API port.
+
+## Persistence `[persistent.*]`
+
+### Database and Celery `[persistent.database]`
+
+```toml
+[persistent.database]
+db_url = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai"
+checkpoint_url = "postgresql://bioflow_ai:123456@127.0.0.1:5432/langchain"
+celery_broker = "amqp://bioflow_ai:123456@localhost:5672//"
+celery_backend = "redis://localhost:6379/1"
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `db_url` | `postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai` | Primary PostgreSQL connection URL for application data. |
+| `checkpoint_url` | `postgresql://bioflow_ai:123456@127.0.0.1:5432/langchain` | PostgreSQL URL for LangGraph agent checkpoints. |
+| `celery_broker` | `amqp://bioflow_ai:123456@localhost:5672//` | RabbitMQ AMQP broker URL used by `execution-worker` and `agent-worker`. |
+| `celery_backend` | `redis://localhost:6379/1` | Redis result backend for Celery tasks. |
+
+### Cache and distributed locks `[persistent.cache]`
+
+```toml
+[persistent.cache]
+monitor_cache = "redis://localhost:6379/2"
+api_cache = "redis://localhost:6379/2"
+notification_cache = "redis://localhost:6379/2"
+catalog_generation_key_prefix = "bioflow:catalog-generation"
+catalog_generation_lock_timeout_seconds = 900
+catalog_generation_lock_renew_interval_seconds = 300
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `monitor_cache` | `redis://localhost:6379/2` | Redis URL for task progress monitoring state. |
+| `api_cache` | `redis://localhost:6379/2` | Redis URL for API caching and coding assistant session state. |
+| `notification_cache` | `redis://localhost:6379/2` | Redis URL for notification events and cache state. |
+| `catalog_generation_key_prefix` | `"bioflow:catalog-generation"` | Redis key prefix for distributed catalog-generation locks. |
+| `catalog_generation_lock_timeout_seconds` | `900` | Lock TTL in seconds for catalog generation. |
+| `catalog_generation_lock_renew_interval_seconds` | `300` | Background lock renewal interval in seconds. |
+
+### Local and object storage `[persistent.storage]`
+
+```toml
+[persistent.storage]
+storage_path = "./storage"
+genome_path = "./storage/genome"
+bio_db_path = "./storage/bio_dbs"
+test_data_path = "./testdata"
+
+[persistent.storage.s3]
+endpoint = "http://localhost:9000"
+region = "us-east-1"
+bucket = "bioflow-ai"
+access_key = "minioadmin"
+secret_key = "minioadmin"
+use_ssl = true
+presign_expire = 3600
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `storage_path` | `"./storage"` | Local root for uploaded files and analysis data. |
+| `genome_path` | `"./storage/genome"` | Reference genome directory. |
+| `bio_db_path` | `"./storage/bio_dbs"` | Bioinformatics database directory. |
+| `test_data_path` | `"./testdata"` | Destination for test data downloaded by `auto-init`. |
+
+Relative paths are resolved from the deployment directory where the command is run. See <DynamicLink href="/[lang]/docs/configuration/infrastructure">Infrastructure Services</DynamicLink> for PostgreSQL, Redis, RabbitMQ, and S3/RustFS setup details.
+
+## Container runtime `[container]`
+
+```toml
+[container]
+engine = "podman" # "docker" or "podman" (code default: "docker"; "podman" recommended on Linux)
+enable_gpu = false
+gpu_devices = "all"
+
+[[container.logins]]
+registry = "docker.io"
+username = ""
+password = ""
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `engine` | `"docker"` | `"docker"` or `"podman"`. `auto-init` uses it to choose the Compose template and tool-container backend. On Linux, `"podman"` is recommended for rootless execution. |
+| `enable_gpu` | `false` | Pass GPUs to tool containers. |
+| `gpu_devices` | `"all"` | `"all"` or comma-separated device IDs such as `"0,1"`. |
+| `[[container.logins]]` | `[]` | List of registry credentials (`registry`, `username`, `password`). `auto-init` writes a placeholder `docker.io` entry; you can add entries for `ghcr.io`, `quay.io`, or private registries (`index.docker.io`, `registry-1.docker.io`, and `hub.docker.com` normalize to `docker.io`). |
+
+Podman also requires `--extra podman`, `podman-compose`, and an active rootless `podman.socket`; Docker deployments should configure Rootless Docker. See <DynamicLink href="/[lang]/docs/configuration/rootless-containers">Setup Rootless Container Environment</DynamicLink>.
+
+## Coding and package mirrors `[coding]`
+
+```toml
+[coding]
+python_index_url = "https://pypi.org/simple"
+cran_repository = "https://cloud.r-project.org"
 session_ttl_seconds = 1800
 turn_timeout_seconds = 900
 worker_stale_seconds = 60
 ```
 
-These control temporary session expiry, per-turn execution and queue timeout, and executing worker heartbeat timeout. The model comes from the Coding role in LLM management. See [Built-in coding assistant](/docs/configuration/code-editing).
+| Key | Default | Constraints | Description |
+| --- | --- | --- | --- |
+| `python_index_url` | `"https://pypi.org/simple"` | Valid HTTP(S) URL | PyPI index URL used when installing Python packages for CODE nodes, coding assistant workspaces, and downstream analysis environments (for example, `https://pypi.tuna.tsinghua.edu.cn/simple`). |
+| `cran_repository` | `"https://cloud.r-project.org"` | Valid HTTP(S) URL | CRAN mirror URL used for R packages (for example, `https://mirrors.tuna.tsinghua.edu.cn/CRAN`). |
+| `session_ttl_seconds` | `1800` | `>= 60` | Temporary coding assistant session TTL (seconds) after the last action. |
+| `turn_timeout_seconds` | `900` | `>= 10` | Maximum combined queue and execution time (seconds) per coding assistant turn. |
+| `worker_stale_seconds` | `60` | `>= 10` | Seconds without a worker heartbeat before a coding turn is marked failed. |
+
+See <DynamicLink href="/[lang]/docs/configuration/code-editing">Built-in Coding Assistant</DynamicLink> for details.
+
+## Workers `[worker.*]`
+
+### Execution worker `[worker.execution]`
+
+```toml
+[worker.execution]
+concurrency = 4
+heartbeat_timeout = 300
+max_parallel_items = 4
+```
+
+| Key | Default | Constraints | Description |
+| --- | --- | --- | --- |
+| `concurrency` | `4` | `>= 1` | Concurrent workflow and resource tasks handled by `execution-worker`. |
+| `heartbeat_timeout` | `300` | `>= 90` | Seconds without a worker heartbeat before a running workflow node is marked failed (workers beat every 30s). |
+| `max_parallel_items` | `4` | `>= 1` | Maximum active child runs per `ForEach` node, enforced by the workflow dispatcher in the API process. |
+
+### Agent worker `[worker.agent]`
+
+```toml
+[worker.agent]
+concurrency = 4
+heartbeat_timeout = 180
+```
+
+| Key | Default | Constraints | Description |
+| --- | --- | --- | --- |
+| `concurrency` | `4` | `>= 1` | Concurrent LangGraph agent runs handled by `agent-worker`. |
+| `heartbeat_timeout` | `180` | `>= 60` | Seconds without a worker heartbeat before a running agent run is marked failed (workers beat every 10s). |
+
+### Agent container shell timeouts `[worker.agent.shell]`
+
+```toml
+[worker.agent.shell]
+min_timeout = 10
+inspection_default_timeout = 30
+inspection_max_timeout = 300
+coding_default_timeout = 45
+coding_max_timeout = 600
+trial_default_timeout = 60
+trial_max_timeout = 1800
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `min_timeout` | `10` | Minimum allowed timeout (seconds, `>= 1`) for any agent container `shell` tool call. |
+| `inspection_default_timeout` / `inspection_max_timeout` | `30` / `300` | Default and maximum timeout (seconds) for read-only data and workspace inspection commands. |
+| `coding_default_timeout` / `coding_max_timeout` | `45` / `600` | Default and maximum timeout (seconds) for coding assistant and downstream analysis commands. |
+| `trial_default_timeout` / `trial_max_timeout` | `60` / `1800` | Default and maximum timeout (seconds) for workflow and tool trial execution commands. |
+
+Every tier must satisfy `min_timeout <= *_default_timeout <= *_max_timeout`.
+
+## Knowledge base `[knowledge_base]`
+
+```toml
+[knowledge_base]
+milvus_url = "http://localhost:19530"
+embedding_model = "Qwen/Qwen3-Embedding-4B"
+base_url = "https://api.siliconflow.cn/v1/"
+api_key = ""
+timeout = 60
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `milvus_url` | `"http://localhost:19530"` | Milvus endpoint (shifted automatically by `auto-init` if occupied). |
+| `embedding_model` | `"Qwen/Qwen3-Embedding-4B"` | Embedding model ID. |
+| `base_url` | `"https://api.siliconflow.cn/v1/"` | OpenAI-compatible embedding API root URL. |
+| `api_key` | `""` | API key for the embedding service. |
+| `timeout` | `60` | Request timeout in seconds. |
+
+See <DynamicLink href="/[lang]/docs/configuration/knowledge-base">Knowledge Base</DynamicLink>.
+
+## PDF parser `[pdf_parser]`
+
+```toml
+[pdf_parser]
+engine = "local"
+batch_size = 5
+similarity_threshold = 0.5
+
+[pdf_parser.mineru]
+api_url = "https://api.mineru.app"
+api_key = ""
+timeout = 600
+
+[pdf_parser.open_mineru]
+api_url = "http://localhost:8000"
+timeout = 600
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `engine` | `"local"` | Parsing engine (`local`, `open_mineru`, `mineru`, `doc2x`, or `grobid`; runtime currently implements `local` and `open_mineru`). |
+| `batch_size` | `5` | Batch size when indexing parsed PDF chunks into Milvus. |
+| `similarity_threshold` | `0.5` | Cosine similarity threshold (`-1` to `1`) used to retain relevant chunks when querying parsed PDFs. |
+| `[pdf_parser.mineru]` | `https://api.mineru.app`, `timeout = 600` | MinerU cloud API URL, API key, and timeout (seconds). |
+| `[pdf_parser.open_mineru]` | `http://localhost:8000`, `timeout = 600` | Self-hosted Open MinerU API URL and timeout (seconds). |
+
+See <DynamicLink href="/[lang]/docs/configuration/pdf-parser">PDF Parser</DynamicLink>.

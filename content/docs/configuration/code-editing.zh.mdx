@@ -32,7 +32,7 @@ icon: Code
 代码助手复用系统的 `agent` 任务队列和 API 缓存 Redis，空闲会话不占用 Worker 资源。你可以在 `config.toml` 中调整以下超时参数：
 
 ```toml
-[code_editing]
+[coding]
 session_ttl_seconds = 1800
 turn_timeout_seconds = 900
 worker_stale_seconds = 60
@@ -43,5 +43,7 @@ worker_stale_seconds = 60
 | `session_ttl_seconds` | `1800`（30 分钟） | 最后一次交互后的临时会话有效期（心跳不续期） |
 | `turn_timeout_seconds` | `900`（15 分钟） | 单轮请求的排队与执行总超时时间 |
 | `worker_stale_seconds` | `60`（60 秒） | Worker 超过该时间未上报心跳时，该轮任务会被标记为失败 |
+
+`[coding]` 段还用于配置 `python_index_url` 与 `cran_repository` 镜像源，详见 <DynamicLink href="/[lang]/docs/configuration">配置概览</DynamicLink>。
 
 每一轮对话都会基于编辑器最新内容创建独立的临时隔离工作目录，并在本轮结束后自动清理；异常失联 Worker 遗留的目录也会在租约过期（默认 30 分钟）后由后续启动或新轮次自动回收。

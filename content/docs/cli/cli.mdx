@@ -29,55 +29,108 @@ uv run bioflow-ai init rebuild-index --help
 uv run bioflow-ai auto-init
 ```
 
-The recommended entry point for new deployments. It walks through `config.toml` creation and port checks, copies bundled deployment presets (`presets/skills/` and `presets/sql/`), starts Compose services, prepares database tables, configures embedding and chat models, and imports system presets and optional test data.
+The recommended entry point for new deployments. It checks external network connectivity upfront, walks through `config.toml` creation and port checks, copies bundled deployment presets (`presets/skills/` and `presets/sql/`), starts Compose services, prepares database tables, configures embedding and chat models, imports system presets and optional test data, and offers to start the background backend services.
 
-It waits for PostgreSQL, RustFS, and Milvus to become healthy, while leaving the long-running backend processes for you to start separately. See <DynamicLink href="/[lang]/docs/configuration/initialization">Automatic Initialization</DynamicLink> for details.
-
----
-
-## `api` — Start the API server
-
-```bash
-uv run bioflow-ai api [OPTIONS]
-```
-
-Starts the FastAPI application with Uvicorn (including the built-in workflow dispatcher). It binds to the host and port configured under `[network]` in `config.toml` (default `0.0.0.0:8000`).
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `--log` | `false` | Enable request body logging middleware for debugging |
-
-Keep this process running in a dedicated terminal or manage it with a supervisor such as `systemd` or `supervisord`.
+It waits for PostgreSQL, RustFS, and Milvus to become healthy before continuing. See <DynamicLink href="/[lang]/docs/configuration/initialization">Automatic Initialization</DynamicLink> for details.
 
 ---
 
-## `execution-worker` — Start the shared execution worker
+## `start` — Start backend services
 
 ```bash
-uv run bioflow-ai execution-worker [OPTIONS]
+uv run bioflow-ai start [SERVICES...] [OPTIONS]
 ```
 
-Starts the shared Celery worker that executes DAG workflow nodes and resource preparation tasks. It connects to RabbitMQ (broker) and Redis (backend) configured under `[celery]` in `config.toml`.
+Starts the managed BioFlow AI backend services (`api`, `execution-worker`, `agent-worker`) in the background and waits until each is ready. Omit `SERVICES` to start all three in order, or pass one or more service names.
+
+- `api` hosts FastAPI (including the built-in workflow dispatcher) on `[network].host` and `[network].port` in `config.toml`.
+- `execution-worker` executes DAG workflow nodes and resource preparation tasks; concurrency comes from `[worker.execution].concurrency` (default `4`), and broker/backend URLs come from `[persistent.database]`.
+- `agent-worker` executes Web AI agent runs on an isolated queue; concurrency comes from `[worker.agent].concurrency` (default `4`).
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--concurrency` | `4` | Number of tasks that can run concurrently (minimum `1`) |
+| `--log` | `false` | Enable API request body logging middleware for debugging |
+| `--timeout` | `45.0` | Seconds to wait for each service to become ready (minimum `1.0`) |
+
+```bash
+# Start all backend services
+uv run bioflow-ai start
+
+# Start only the API with request logging enabled
+uv run bioflow-ai start api --log
+```
 
 ---
 
-## `agent-worker` — Start the agent worker
+## `stop` — Stop backend services
 
 ```bash
-uv run bioflow-ai agent-worker [OPTIONS]
+uv run bioflow-ai stop [SERVICES...] [OPTIONS]
 ```
 
-Starts the isolated Celery worker for Web AI agent runs. It consumes a dedicated queue so agent runs do not block regular workflow execution.
+Gracefully stops all or selected managed backend services (`SIGTERM`), falling back to `SIGKILL` after `--timeout` if a process does not exit.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--concurrency` | `1` | Number of agent runs that can execute concurrently (minimum `1`) |
+| `--timeout` | `15.0` | Seconds to wait for graceful shutdown before `SIGKILL` (minimum `0.0`) |
+| `-f, --force` | `false` | Send `SIGKILL` immediately instead of graceful `SIGTERM` |
 
-Keep `api`, `execution-worker`, and `agent-worker` running together for the full platform experience.
+---
+
+## `restart` — Restart backend services
+
+```bash
+uv run bioflow-ai restart [SERVICES...] [OPTIONS]
+```
+
+Stops and restarts all or selected managed backend services in the background.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--log / --no-log` | Preserved | Enable or disable API request body logging (preserves the current setting if omitted) |
+| `--stop-timeout` | `15.0` | Seconds to wait for graceful shutdown before `SIGKILL` |
+| `--start-timeout` | `45.0` | Seconds to wait for each service to become ready |
+
+```bash
+# Restart all services
+uv run bioflow-ai restart
+
+# Restart only the execution worker after editing config.toml
+uv run bioflow-ai restart execution-worker
+```
+
+---
+
+## `status` — Inspect backend service status
+
+```bash
+uv run bioflow-ai status [SERVICES...]
+```
+
+Displays a status table for `api`, `execution-worker`, and `agent-worker`, including run state, API `/health` check, PID, uptime, configured port/concurrency, and log file paths (`log/services/<service>.log`).
+
+---
+
+## `logs` — View or follow service logs
+
+```bash
+uv run bioflow-ai logs [SERVICE] [OPTIONS]
+```
+
+Prints trailing log lines or streams real-time logs for a specific service (`api`, `execution-worker`, or `agent-worker`), or for all services when `SERVICE` is omitted.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `-n, --lines` | `50` | Number of trailing lines to show (minimum `1`) |
+| `-f, --follow` | `false` | Follow log output in real time (`Ctrl+C` to exit) |
+
+```bash
+# Follow logs for all backend services
+uv run bioflow-ai logs -f
+
+# Show the last 100 lines of the API log
+uv run bioflow-ai logs api -n 100
+```
 
 ---
 
@@ -111,7 +164,7 @@ Missing preset files are downloaded automatically from the project's Hugging Fac
 uv run bioflow-ai init create-admin
 ```
 
-Interactively creates the first administrator account (email, username, and password) when the user table is empty. If users already exist, it exits without making changes.
+Interactively creates the first administrator account (`Administrator email` and `Administrator password`, deriving the username from the email's local part) when the user table is empty. If users already exist, it exits without making changes.
 
 ---
 

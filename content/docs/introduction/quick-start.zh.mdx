@@ -4,7 +4,7 @@ description: 安装并初始化 BioFlow AI，快速启动本地服务
 icon: Rocket
 ---
 
-本指南演示如何在本地使用 `uv` 和 Docker 部署 BioFlow AI。如果你打算使用 Podman，请先查看 <DynamicLink href="/[lang]/docs/configuration/using-podman">使用 Podman</DynamicLink>。
+本指南演示如何在本地使用 `uv` 和 **Podman（推荐）** 部署 BioFlow AI。开始前请先按照 <DynamicLink href="/[lang]/docs/configuration/rootless-containers">配置 Rootless 容器环境</DynamicLink> 准备好 rootless 容器运行时（Podman 或 Rootless Docker）。
 
 ## 环境要求
 
@@ -13,23 +13,23 @@ icon: Rocket
 | **Linux（推荐）** | 推荐使用 Linux 环境进行本地部署 |
 | **Python 3.13+** | 后端运行环境 |
 | **[uv](https://docs.astral.sh/uv/)** | Python 包管理与命令运行工具 |
-| **Docker + Docker Compose** | 运行 PostgreSQL、Redis、RabbitMQ、RustFS、Milvus、Web UI 以及工具容器（也可使用 Podman + Podman Compose） |
+| **Podman + `podman-compose`（推荐）** | 运行 PostgreSQL、Redis、RabbitMQ、RustFS、Milvus、Web UI 以及工具容器（也可使用 Rootless Docker + Docker Compose 插件，详见 <DynamicLink href="/[lang]/docs/configuration/rootless-containers">配置 Rootless 容器环境</DynamicLink>） |
 
 <Callout type="info">
-  建议使用 rootless 容器运行时，避免分析任务输出的文件归属于宿主机 `root` 用户。
+  BioFlow AI 推荐使用 rootless 容器运行时，避免分析任务输出的文件归属于宿主机 `root` 用户。运行初始化之前，请先确认 `podman.socket` 已启用（或已完成 Rootless Docker 配置）。
 </Callout>
 
 ## 第一步 — 安装 BioFlow AI
 
-不需要克隆代码仓库。新建一个空的部署目录，直接通过 `uv` 安装即可：
+不需要克隆代码仓库。新建一个空的部署目录，直接通过 `uv` 安装并带上 `--extra podman`：
 
 ```bash
 mkdir bioflow-ai && cd bioflow-ai
 uv init --bare --python 3.13
-uv add bioflow-ai
+uv add --extra podman bioflow-ai
 ```
 
-使用 Podman 时，在安装命令中加上 `--extra podman`（即 `uv add --extra podman bioflow-ai`）。
+如果使用 Rootless Docker，则不需要 `--extra podman`（直接运行 `uv add bioflow-ai`）。
 
 <Accordions>
   <Accordion title="从源码安装（开发或自行构建）">
@@ -38,8 +38,8 @@ uv add bioflow-ai
     ```bash
     git clone https://github.com/QIBEBT-SCC/bioflow-ai.git
     cd bioflow-ai
-    uv sync            # Docker 用户
-    # uv sync --extra podman   # Podman 用户
+    uv sync --extra podman   # Podman（推荐）
+    # uv sync                # Rootless Docker
     ```
   </Accordion>
 </Accordions>
@@ -52,38 +52,35 @@ uv add bioflow-ai
 uv run bioflow-ai auto-init
 ```
 
-向导会引导你完成以下流程：
+向导会引导你完成以下七个阶段：
 
-1. **生成基础配置与端口检查**：配置网络代理、存储路径、任务资源上限、容器运行时和 PDF 解析器，生成 `config.toml`；如果默认端口已被占用，会自动顺延到可用端口。
-2. **准备部署资源与基础设施**：将可编辑的 Skills 写入 `presets/skills/`、数据库初始化脚本写入 `presets/sql/`，生成 `docker-compose.yml` 并启动基础设施容器与 Web UI，等待关键服务就绪。
-3. **准备数据库**：自动创建所需的数据库表结构。
-4. **集中配置模型**：依次配置知识库使用的 Embedding 模型，以及对话与智能体使用的 LLM 提供商（DeepSeek、OpenAI 或 OpenAI 兼容的自定义服务），并分配系统模型角色。
-5. **导入数据与创建管理员**：创建首个管理员账号、导入预置工具库并构建 Milvus 向量索引，同时可选择下载示例测试数据。
+1. **网络配置与连通性检查**：可选配置系统代理，并在执行后续步骤前先验证 Docker Hub（`registry-1.docker.io`）、GHCR（`ghcr.io`）、Quay.io（`quay.io`）与 Hugging Face 的连通性。
+2. **基础配置与端口检查**：若已有后端服务在运行会先提示停止，随后收集存储路径、容器引擎（Podman 选 `podman`，Rootless Docker 选 `docker`）与 PDF 解析器配置，自动顺延被占用的默认端口并生成 `config.toml`。
+3. **释放部署资源与启动容器**：将可编辑的 Skills 写入 `presets/skills/`、数据库初始化脚本写入 `presets/sql/`，生成 `docker-compose.yml`，预拉取镜像（Podman）并启动基础设施容器与 Web UI，等待关键服务就绪。
+4. **准备数据库**：自动创建缺失的数据库表结构。
+5. **集中配置模型**：依次配置知识库使用的 Embedding 模型，并通过交互式提供商菜单配置对话与智能体模型（`OpenAI`、`Anthropic`、`Google`、`DeepSeek`、`OpenRouter` 或自定义 OpenAI 兼容端点），最后分配 7 个系统模型角色。
+6. **导入数据与创建管理员**：创建首个管理员账号（邮箱与密码）、导入预置工具库、构建 Milvus 向量索引，并可选同步示例测试数据。
+7. **启动后台服务**：直接询问是否在后台启动 `api`、`execution-worker` 与 `agent-worker`。
 
 向导中的每个提示、默认值和重复运行说明，请参阅 <DynamicLink href="/[lang]/docs/configuration/initialization">自动初始化</DynamicLink>。
 
 <Callout type="warn">
-  初始化过程中会从 Hugging Face 下载缺失的预置数据文件，以及可选的示例测试数据。如果当前网络访问受限，请在向导第一步开启代理配置。
+  初始化过程需要拉取容器镜像，并从 Hugging Face 下载缺失的预置数据文件及可选示例测试数据。如果当前网络访问受限，请在第一阶段开启代理，确保连通性预检和后续下载顺利完成。
 </Callout>
 
-## 第三步 — 启动后端服务
+## 第三步 — 启动并管理后台服务
 
-初始化向导只负责拉起基础设施容器和 Web UI，不会常驻运行后端进程。请在**同一个部署目录**下，打开三个终端分别启动：
-
-```bash
-# 终端 1 — API 服务（内置工作流 Dispatcher）
-uv run bioflow-ai api
-```
+在 `auto-init` 的最后一步，向导会直接询问是否在后台启动 API 服务（内置工作流 Dispatcher）、统一执行 Worker 和智能体 Worker。如果在向导中跳过了该步骤，或后续需要启停与排查服务，请在**同一个部署目录**下运行以下命令：
 
 ```bash
-# 终端 2 — 统一执行 Worker
-uv run bioflow-ai execution-worker --concurrency 4
+uv run bioflow-ai start       # 后台启动全部服务（也可传入指定服务名）
+uv run bioflow-ai status      # 查看各服务运行状态、运行时长与 API 健康检查
+uv run bioflow-ai logs -f     # 实时查看日志（也可指定 api / execution-worker / agent-worker）
+uv run bioflow-ai restart     # 重启全部或指定服务
+uv run bioflow-ai stop        # 停止全部或指定服务
 ```
 
-```bash
-# 终端 3 — 智能体 Worker
-uv run bioflow-ai agent-worker
-```
+Worker 默认并发数（`concurrency = 4`）可在 `config.toml` 的 `[worker.execution]` 和 `[worker.agent]` 段中调整。
 
 默认访问地址：
 
@@ -103,8 +100,9 @@ uv run bioflow-ai agent-worker
 ## 延伸阅读
 
 <Cards>
+  <Card title="配置 Rootless 容器环境" href="/zh/docs/configuration/rootless-containers" description="配置 rootless Podman（推荐）或 Rootless Docker" />
   <Card title="工作流连接" href="/zh/docs/introduction/workflow-connections" description="了解节点连接、子图、ForEach 和校验错误的处理方法" />
   <Card title="自动初始化" href="/zh/docs/configuration/initialization" description="查看向导的每个阶段、提示项和重复运行行为" />
   <Card title="配置概览" href="/zh/docs/configuration" description="了解 config.toml 的配置项与默认值" />
-  <Card title="CLI 参考" href="/zh/docs/cli" description="常用服务启动、数据库初始化与向量索引维护命令" />
+  <Card title="CLI 参考" href="/zh/docs/cli" description="后台服务管理、数据库初始化与向量索引维护命令" />
 </Cards>

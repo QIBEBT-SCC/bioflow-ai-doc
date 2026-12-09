@@ -3,7 +3,7 @@ title: Infrastructure Services
 description: Configure PostgreSQL, Redis, RabbitMQ, object storage, and Milvus
 ---
 
-The services below are managed by `docker-compose.yml` in your deployment directory. `auto-init` generates this file from the bundled Docker or Podman template and keeps its host ports aligned with `config.toml`, so a standard local deployment requires no manual changes.
+The services below are managed by `docker-compose.yml` in your deployment directory. `auto-init` generates this file from the bundled Podman or Docker template and keeps its host ports aligned with `config.toml`, so a standard local deployment requires no manual changes. When using Podman, substitute `podman-compose` for `docker compose` in the commands below.
 
 Read on if you need to change passwords, resolve port conflicts, or connect to external service instances.
 
@@ -21,10 +21,11 @@ Read on if you need to change passwords, resolve port conflicts, or connect to e
 
 ```toml
 [persistent.database]
-db_url = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai"
+db_url         = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:5432/bioflow_ai"
+checkpoint_url = "postgresql://bioflow_ai:123456@127.0.0.1:5432/langchain"
 ```
 
-URL format: `postgresql+psycopg://USER:PASSWORD@HOST:PORT/DBNAME`
+URL format: `postgresql+psycopg://USER:PASSWORD@HOST:PORT/DBNAME` for `db_url`, and `postgresql://USER:PASSWORD@HOST:PORT/DBNAME` for LangGraph `checkpoint_url`.
 
 ### docker-compose.yml
 
@@ -41,7 +42,7 @@ postgres-db:
 ### Change the password
 
 1. Update `POSTGRES_PASSWORD` in `docker-compose.yml`.
-2. Update the password field in `db_url` in `config.toml`.
+2. Update the password field in both `db_url` and `checkpoint_url` in `config.toml`.
 3. Recreate the container:
    ```bash
    docker compose up -d --force-recreate postgres-db
@@ -53,15 +54,16 @@ postgres-db:
 
 ### Resolve a port conflict
 
-Change the host-side port in `docker-compose.yml` (e.g. `"15432:5432"`) and update `db_url` to match:
+Change the host-side port in `docker-compose.yml` (e.g. `"15432:5432"`) and update both `db_url` and `checkpoint_url` to match:
 
 ```toml
-db_url = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:15432/bioflow_ai"
+db_url         = "postgresql+psycopg://bioflow_ai:123456@127.0.0.1:15432/bioflow_ai"
+checkpoint_url = "postgresql://bioflow_ai:123456@127.0.0.1:15432/langchain"
 ```
 
 ### Use an external PostgreSQL instance
 
-Point `db_url` at the external host and comment out the `postgres-db` service in `docker-compose.yml`.
+Point `db_url` and `checkpoint_url` at the external host and comment out the `postgres-db` service in `docker-compose.yml`.
 
 </Accordion>
 
@@ -71,22 +73,20 @@ Point `db_url` at the external host and comment out the `postgres-db` service in
 
 ```toml
 [persistent.cache]
-llm_cache     = "redis://localhost:6379/0"
-monitor_cache = "redis://localhost:6379/2"
-api_cache     = "redis://localhost:6379/2"
+monitor_cache      = "redis://localhost:6379/2"
+api_cache          = "redis://localhost:6379/2"
 notification_cache = "redis://localhost:6379/2"
 ```
 
-All three share the same Redis instance, separated by database index.
+All three share the same Redis instance (database index `2`). `[persistent.cache]` also includes the distributed catalog-generation lock settings (`catalog_generation_*`); see <DynamicLink href="/[lang]/docs/configuration">Configuration Overview</DynamicLink>.
 
 | Key | DB index | Purpose |
 | --- | --- | --- |
-| `llm_cache` | 0 | LLM response cache |
 | `monitor_cache` | 2 | Task progress state |
-| `api_cache` | 2 | API layer cache |
+| `api_cache` | 2 | API layer cache & coding sessions |
 | `notification_cache` | 2 | Notification state cache |
 
-The Celery result backend (index 1) is configured separately under `[celery]`.
+The Celery result backend (index `1`) is configured under `[persistent.database].celery_backend`.
 
 ### docker-compose.yml
 
@@ -98,7 +98,7 @@ redis-db:
 
 ### Resolve a port conflict
 
-Change the host-side port (e.g. `"16379:6379"`) and update **all** Redis URLs in `config.toml`: `llm_cache`, `monitor_cache`, `api_cache`, `notification_cache`, `[celery].backend`, and `[develop].checkpoint_url`.
+Change the host-side port (e.g. `"16379:6379"`) and update **all** Redis URLs in `config.toml`: `monitor_cache`, `api_cache`, `notification_cache`, and `[persistent.database].celery_backend`.
 
 ### Use an external Redis instance
 
@@ -112,28 +112,28 @@ Comment out the `redis-db` service in `docker-compose.yml`.
 
 </Accordion>
 
-<Accordion title="RabbitMQ  [celery]">
+<Accordion title="RabbitMQ  [persistent.database]">
 
 ### config.toml
 
 ```toml
-[celery]
-broker  = "amqp://bioflow_ai:123456@localhost:5672//"
-backend = "redis://localhost:6379/1"
+[persistent.database]
+celery_broker  = "amqp://bioflow_ai:123456@localhost:5672//"
+celery_backend = "redis://localhost:6379/1"
 ```
 
-- `broker` — AMQP connection string. Format: `amqp://USER:PASSWORD@HOST:PORT//`
-- `backend` — Redis database for Celery task results (index 1).
+- `celery_broker` — AMQP connection string. Format: `amqp://USER:PASSWORD@HOST:PORT//`
+- `celery_backend` — Redis database for Celery task results (index 1).
 
 ### docker-compose.yml
 
 ```yaml
 rabbitmq-db:
   environment:
-    RABBITMQ_DEFAULT_USER: bioflow_ai    # → user in broker
-    RABBITMQ_DEFAULT_PASS: 123456        # → password in broker
+    RABBITMQ_DEFAULT_USER: bioflow_ai    # → user in celery_broker
+    RABBITMQ_DEFAULT_PASS: 123456        # → password in celery_broker
   ports:
-    - "5672:5672"                        # → port in broker
+    - "5672:5672"                        # → port in celery_broker
 ```
 
 ### Change the password
@@ -144,11 +144,11 @@ RabbitMQ only reads `RABBITMQ_DEFAULT_PASS` on first startup. For an already ini
 docker compose exec rabbitmq-db rabbitmqctl change_password bioflow_ai NEW_PASSWORD
 ```
 
-Then update `broker` in `config.toml`. The current Compose template exposes only the AMQP port `5672`; it does not publish the RabbitMQ management UI port to the host.
+Then update `celery_broker` in `config.toml`. The current Compose template exposes only the AMQP port `5672`; it does not publish the RabbitMQ management UI port to the host.
 
 ### Resolve a port conflict
 
-Change the host-side port in `docker-compose.yml` and update the port in the `broker` URL.
+Change the host-side port in `docker-compose.yml` and update the port in the `celery_broker` URL.
 
 </Accordion>
 

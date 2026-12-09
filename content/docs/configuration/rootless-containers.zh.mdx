@@ -1,0 +1,245 @@
+---
+title: 配置 Rootless 容器环境
+description: 安装 rootless Podman（推荐）或配置 Rootless Docker，为 BioFlow AI 准备容器环境
+---
+
+BioFlow AI 默认以容器内 `root` 身份（`user="0:0"`）运行生物信息学工具容器，以避免不同镜像内部 UID 不一致导致的权限问题。使用 **rootless** 容器运行时可以通过 user namespace 将容器内的 `root` 映射为宿主机上的普通用户，从而保证挂载目录中生成的结果文件归属于当前宿主机用户，而不是宿主机 `root`。
+
+在运行时，BioFlow AI 会自动检查所连接的 Podman 服务或 Docker daemon 是否处于 rootless 模式；如果检测到 rootful 模式，会在日志中输出警告。在 Linux 上**默认推荐使用 Podman**（原生 rootless、无常驻守护进程，且 `auto-init` 拉取镜像时会自动应用代理配置），同时也支持 **Rootless Docker**。
+
+<Callout type="info">
+  本页主要面向 Linux 环境。macOS 和 Windows 通常在虚拟机（Podman machine 或 Docker Desktop）中运行容器，宿主机网络和挂载路径会有所不同。
+</Callout>
+
+## 方案一：使用 Podman（推荐）
+
+### 安装 Podman 与 `podman-compose`
+
+安装 Podman 以及 `podman-compose`：
+
+```bash tab="Ubuntu / Debian"
+sudo apt update
+sudo apt install -y podman podman-compose
+```
+
+```bash tab="Fedora"
+sudo dnf install -y podman podman-compose
+```
+
+```bash tab="Arch Linux"
+sudo pacman -S podman podman-compose
+```
+
+验证安装是否正常，并确认 Podman 运行在 rootless 模式：
+
+```bash
+podman --version
+podman-compose version
+podman info --format '{{.Host.Security.Rootless}}'
+```
+
+`podman info` 应输出 `true`（当前用户还需具备 `/etc/subuid` 与 `/etc/subgid` 映射范围，主流 Linux 发行版在创建用户时通常已自动配置）。`auto-init` 会直接调用 `podman-compose`。
+
+### 启用 rootless Podman Socket
+
+启用 systemd user socket，使后端可以通过 Podman API 管理容器：
+
+```bash
+systemctl --user enable --now podman.socket
+loginctl enable-linger "$USER"
+```
+
+开启 `loginctl enable-linger` 后，即使用户退出 SSH 会话，systemd user 服务和容器也会保持运行。
+
+确认 socket 正常运行：
+
+```bash
+podman info
+ls -l /run/user/$(id -u)/podman/podman.sock
+```
+
+如果当前环境没有启用 systemd user service，可以在当前会话中手动启动 socket：
+
+```bash
+podman system service --time=0 unix:///run/user/$(id -u)/podman/podman.sock
+```
+
+<Callout type="warn">
+  请确保 BioFlow AI 后端进程与 Podman socket 由同一个用户运行。若使用 systemd 托管后端服务，请保留 `XDG_RUNTIME_DIR` 环境变量，以便后端定位 `/run/user/$(id -u)/podman/podman.sock`。
+</Callout>
+
+### 安装 BioFlow AI（附加 `--extra podman`）
+
+安装时请加上 `--extra podman`，以便 Python 后端通过 Podman API 创建和管理工具容器：
+
+```bash tab="直接安装（推荐）"
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add --extra podman bioflow-ai
+```
+
+```bash tab="源码安装"
+uv sync --extra podman
+```
+
+### 运行自动初始化
+
+在部署目录中执行：
+
+```bash
+uv run bioflow-ai auto-init
+```
+
+在 `Container engine` 提示中选择 `podman`。向导会自动完成以下操作：
+
+1. 在 `config.toml` 的 `[container]` 段写入 `engine = "podman"`。
+2. 从内置 Podman 模板生成 `docker-compose.yml`，并同步占用顺延后的端口和 Web UI 的 `BACKEND_API_URL`。
+3. 先执行 `podman-compose -f docker-compose.yml pull` 预拉取镜像（如果 `config.toml` 启用了代理，会自动仅用于拉取阶段，不会注入运行中的容器）。
+4. 通过 `--profile volume-init run --rm -T --no-deps` 依次运行 `milvus-volume-init` 和 `rustfs-volume-init` 完成数据卷属主初始化，再执行 `up -d` 启动常驻服务。
+5. 等待 PostgreSQL、RustFS 和 Milvus 通过健康检查，随后继续数据库建表、模型配置、预置数据导入及后台服务启动。
+
+### 日常管理命令
+
+```bash
+podman-compose ps
+podman-compose logs -f standalone
+podman-compose up -d
+```
+
+---
+
+## 方案二：使用 Rootless Docker
+
+如果你希望使用 Docker，请配置 **Rootless Docker**，使容器及挂载目录输出文件运行在当前普通用户权限下，避免由宿主机 `root` 持有。
+
+### 安装 Docker Engine、Compose 插件与 rootless 依赖
+
+安装 Docker Engine 和 Docker Compose 插件（`docker compose`），并确保系统已安装 rootless 模式所需的依赖（`uidmap`、`dbus-user-session`，以及 `slirp4netns` 或 `pasta`）。各发行版具体安装步骤请参阅 [Docker Rootless 官方文档](https://docs.docker.com/engine/security/rootless/)。
+
+如果系统中已经运行了系统级（rootful）Docker 服务，请先将其停用，避免端口与 socket 冲突：
+
+```bash
+sudo systemctl disable --now docker.service docker.socket
+```
+
+随后使用**普通用户**（不要加 `sudo`）运行 rootless 安装脚本：
+
+```bash
+dockerd-rootless-setuptool.sh install
+```
+
+### 配置 `DOCKER_HOST` 并启用用户级 Daemon
+
+Python 后端通过 `docker.from_env()` 连接 Docker，它依赖环境变量 `DOCKER_HOST`，而不仅仅读取 `docker context`。请将以下配置写入 `~/.bashrc` 或 `~/.zshrc` 并使其生效：
+
+```bash
+export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+```
+
+启用用户级 Docker 服务并开启 linger，确保退出登录后容器继续运行：
+
+```bash
+systemctl --user enable --now docker
+loginctl enable-linger "$USER"
+```
+
+验证 Docker 是否处于 rootless 模式以及 Compose 插件是否可用：
+
+```bash
+docker info --format '{{.SecurityOptions}}'
+docker compose version
+```
+
+`SecurityOptions` 输出中应包含 `name=rootless`。
+
+### 安装 BioFlow AI
+
+```bash tab="直接安装"
+mkdir bioflow-ai && cd bioflow-ai
+uv init --bare --python 3.13
+uv add bioflow-ai
+```
+
+```bash tab="源码安装"
+uv sync
+```
+
+### 为 Rootless Docker 配置代理
+
+Docker 通过 `dockerd` 守护进程拉取镜像，不会读取 `config.toml` 中的代理配置。如果 `config.toml` 中开启了 `use_proxy = true`，`auto-init` 会检查 `docker info`，并在 daemon 未配置代理或镜像加速时给出提示。
+
+如需为 Rootless Docker 配置 HTTP/HTTPS 代理，可以创建 `~/.config/systemd/user/docker.service.d/http-proxy.conf`：
+
+```ini
+[Service]
+Environment="HTTP_PROXY=http://127.0.0.1:7890"
+Environment="HTTPS_PROXY=http://127.0.0.1:7890"
+Environment="NO_PROXY=localhost,127.0.0.1"
+```
+
+然后重载并重启用户级 Docker 服务：
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart docker
+```
+
+也可以在 `~/.docker/config.json` 中配置镜像加速器或代理。
+
+### 运行自动初始化
+
+确保运行向导和后端服务的终端中已设置 `DOCKER_HOST`，然后在部署目录执行：
+
+```bash
+uv run bioflow-ai auto-init
+```
+
+在 `Container engine` 提示中选择 `docker`（写入 `[container].engine = "docker"`）。向导会从内置 Docker 模板生成 `docker-compose.yml` 并执行 `docker compose -f docker-compose.yml up -d`。
+
+---
+
+## 切换容器运行时
+
+如果后续需要在 Podman 和 Rootless Docker 之间切换：
+
+- 重新运行 `uv run bioflow-ai auto-init`，在 `Container engine` 中选择新的运行时；**或者**
+- 手动修改 `config.toml` 中 `[container].engine` 为 `"podman"` 或 `"docker"`，再重新运行 `uv run bioflow-ai auto-init` 并保留现有配置。
+
+向导会自动按对应模板重新生成 `docker-compose.yml`。
+
+## 常见问题
+
+### 后端无法连接 Podman API
+
+```bash
+systemctl --user status podman.socket
+echo "$XDG_RUNTIME_DIR"
+ls -l /run/user/$(id -u)/podman/podman.sock
+```
+
+确认运行 `bioflow-ai` 服务的用户对上述 socket 文件拥有读写权限。
+
+### 后端提示 `Docker daemon mode: rootful`
+
+请检查运行 `bioflow-ai` 的终端环境是否设置了 `DOCKER_HOST`，并指向当前用户的 socket（而不是 `/var/run/docker.sock`）：
+
+```bash
+echo "$DOCKER_HOST"
+# 预期输出：unix:///run/user/<uid>/docker.sock
+docker info --format '{{.SecurityOptions}}'
+```
+
+设置或修正 `DOCKER_HOST` 后，请运行 `uv run bioflow-ai restart` 重启后端服务。
+
+### Compose 命令不可用
+
+根据所选运行时检查对应的 Compose 命令：
+
+```bash
+podman-compose --version   # Podman
+docker compose version     # Rootless Docker
+```
+
+### Web UI 无法访问 API
+
+请确认后端服务已启动（`uv run bioflow-ai status`），且 `config.toml` 中的 `[network].host` 为 `"0.0.0.0"`。如果在初始化之后手动修改了 `[network].port`，请同步更新 `docker-compose.yml` 中 `web-ui` 的 `BACKEND_API_URL`。

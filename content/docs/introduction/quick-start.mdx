@@ -4,7 +4,7 @@ description: Install, initialize, and start BioFlow AI locally
 icon: Rocket
 ---
 
-This guide walks through a local deployment of BioFlow AI with `uv` and Docker. If you prefer Podman, read <DynamicLink href="/[lang]/docs/configuration/using-podman">Using Podman</DynamicLink> first.
+This guide walks through a local deployment of BioFlow AI with `uv` and **Podman** (recommended). Before starting, ensure you have a rootless container runtime ready (Podman or Rootless Docker) by following <DynamicLink href="/[lang]/docs/configuration/rootless-containers">Setup Rootless Container Environment</DynamicLink>.
 
 ## Requirements
 
@@ -13,23 +13,23 @@ This guide walks through a local deployment of BioFlow AI with `uv` and Docker. 
 | **Linux (recommended)** | Recommended host environment for local deployment |
 | **Python 3.13+** | Backend runtime |
 | **[uv](https://docs.astral.sh/uv/)** | Python package and command runner |
-| **Docker + Docker Compose** | Runs PostgreSQL, Redis, RabbitMQ, RustFS, Milvus, the Web UI, and tool containers (Podman + Podman Compose is also supported) |
+| **Podman + `podman-compose` (recommended)** | Runs PostgreSQL, Redis, RabbitMQ, RustFS, Milvus, the Web UI, and tool containers (Rootless Docker + Docker Compose plugin is also supported; see <DynamicLink href="/[lang]/docs/configuration/rootless-containers">Setup Rootless Container Environment</DynamicLink>) |
 
 <Callout type="info">
-  A rootless container runtime is recommended so files produced by analysis tasks are not owned by the host `root` user.
+  BioFlow AI recommends a rootless container runtime so files produced by analysis tasks stay owned by your host user rather than `root`. Make sure `podman.socket` is enabled (or Rootless Docker is configured) before running initialization.
 </Callout>
 
 ## Step 1 — Install BioFlow AI
 
-You do not need to clone the repository. Create an empty deployment directory and install BioFlow AI with `uv`:
+You do not need to clone the repository. Create an empty deployment directory and install BioFlow AI with `uv` and `--extra podman`:
 
 ```bash
 mkdir bioflow-ai && cd bioflow-ai
 uv init --bare --python 3.13
-uv add bioflow-ai
+uv add --extra podman bioflow-ai
 ```
 
-When using Podman, include `--extra podman` (`uv add --extra podman bioflow-ai`).
+If you are using Rootless Docker instead of Podman, omit `--extra podman` (`uv add bioflow-ai`).
 
 <Accordions>
   <Accordion title="Install from source (for development)">
@@ -38,8 +38,8 @@ When using Podman, include `--extra podman` (`uv add --extra podman bioflow-ai`)
     ```bash
     git clone https://github.com/QIBEBT-SCC/bioflow-ai.git
     cd bioflow-ai
-    uv sync            # Docker
-    # uv sync --extra podman   # Podman
+    uv sync --extra podman   # Podman (recommended)
+    # uv sync                # Rootless Docker
     ```
   </Accordion>
 </Accordions>
@@ -52,38 +52,35 @@ From the deployment directory, launch the interactive wizard:
 uv run bioflow-ai auto-init
 ```
 
-The wizard guides you through five stages:
+The wizard guides you through seven stages:
 
-1. **Configuration & port check** — Sets up your network proxy, storage paths, default task limits, container runtime, and PDF parser in `config.toml`, and automatically shifts any occupied host ports.
-2. **Deployment presets & containers** — Copies editable Skills to `presets/skills/` and database init files to `presets/sql/`, generates `docker-compose.yml`, starts infrastructure services and the Web UI, and waits for core services to become healthy.
-3. **Database preparation** — Creates any missing database tables.
-4. **Model configuration** — Configures the embedding model together with chat/agent model providers (DeepSeek, OpenAI, or an OpenAI-compatible custom endpoint) and assigns system model roles.
-5. **Data initialization** — Creates the initial administrator account, imports preset tool catalogs, builds Milvus vector indexes, and optionally downloads the sample test dataset.
+1. **Network configuration & connectivity check** — Optionally configures a system proxy and immediately checks reachability to Docker Hub (`registry-1.docker.io`), GHCR (`ghcr.io`), Quay.io (`quay.io`), and Hugging Face before making changes.
+2. **Configuration & port preflight** — Offers to stop running backend services when reconfiguring, collects storage paths, container engine (choose `podman` for Podman, or `docker` for Rootless Docker), and PDF parser settings, shifts any occupied host ports automatically, and writes `config.toml`.
+3. **Deployment presets & project containers** — Copies editable Skills to `presets/skills/` and SQL init scripts to `presets/sql/`, generates `docker-compose.yml`, pre-pulls images (Podman) and starts infrastructure containers and the Web UI, then waits for core services to become healthy.
+4. **Database preparation** — Creates any missing database tables.
+5. **Model configuration** — Configures the embedding model, opens an interactive provider menu for chat/agent models (`OpenAI`, `Anthropic`, `Google`, `DeepSeek`, `OpenRouter`, or custom OpenAI-compatible endpoints), and assigns the 7 system model roles.
+6. **Data initialization** — Creates the initial administrator account (email and password), imports preset tool catalogs, builds Milvus vector indexes, and optionally synchronizes the sample test dataset.
+7. **Backend services startup** — Offers to start `api`, `execution-worker`, and `agent-worker` directly in the background.
 
 See <DynamicLink href="/[lang]/docs/configuration/initialization">Automatic Initialization</DynamicLink> for every prompt, default value, and rerun behavior.
 
 <Callout type="warn">
-  Initialization downloads missing preset files and the optional test dataset from Hugging Face. If your network requires a proxy, enable it during the first step of the wizard.
+  Initialization pulls container images and downloads missing preset files and the optional test dataset from Hugging Face. If your network requires a proxy, enable it in the first stage so the upfront connectivity check and subsequent downloads can succeed.
 </Callout>
 
-## Step 3 — Start backend services
+## Step 3 — Start and manage backend services
 
-The wizard starts the containerized infrastructure and Web UI, but leaves the Python backend processes for you to run. In the **same deployment directory**, start these three processes in separate terminals:
-
-```bash
-# Terminal 1 — API server (also hosts the workflow dispatcher)
-uv run bioflow-ai api
-```
+At the end of `auto-init`, the wizard offers to start the API server (including the built-in workflow dispatcher), shared execution worker, and agent worker in the background. If you skipped that step—or want to manage them later—run the following commands from the **same deployment directory**:
 
 ```bash
-# Terminal 2 — Shared execution worker
-uv run bioflow-ai execution-worker --concurrency 4
+uv run bioflow-ai start       # Start all backend services (or specify service names)
+uv run bioflow-ai status      # Check process status, uptime, and API health
+uv run bioflow-ai logs -f     # Follow service logs (or specify api / execution-worker / agent-worker)
+uv run bioflow-ai restart     # Restart all or selected services
+uv run bioflow-ai stop        # Stop all or selected services
 ```
 
-```bash
-# Terminal 3 — Agent worker
-uv run bioflow-ai agent-worker
-```
+Default worker concurrency (`concurrency = 4`) can be tuned under `[worker.execution]` and `[worker.agent]` in `config.toml`.
 
 Default URLs:
 
@@ -103,8 +100,9 @@ Open the Web UI in your browser and sign in with the administrator email and pas
 ## Next steps
 
 <Cards>
+  <Card title="Setup Rootless Container Environment" href="/docs/configuration/rootless-containers" description="Configure rootless Podman (recommended) or Rootless Docker" />
   <Card title="Workflow Connections" href="/docs/introduction/workflow-connections" description="Connect nodes, configure subgraphs and ForEach, and resolve validation errors" />
   <Card title="Automatic Initialization" href="/docs/configuration/initialization" description="Review every wizard stage, prompt, and rerun behavior" />
   <Card title="Configuration" href="/docs/configuration" description="Explore config.toml fields and defaults" />
-  <Card title="CLI Reference" href="/docs/cli" description="Commands for running services and maintaining databases and vector indexes" />
+  <Card title="CLI Reference" href="/docs/cli" description="Commands for managing background services, databases, and vector indexes" />
 </Cards>

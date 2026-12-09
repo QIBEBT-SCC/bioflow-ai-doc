@@ -13,6 +13,7 @@ milvus_url = "http://localhost:19530"
 embedding_model = "Qwen/Qwen3-Embedding-4B"
 base_url = "https://api.siliconflow.cn/v1/"
 api_key = ""
+timeout = 60
 ```
 
 | Key | Default | Description |
@@ -21,6 +22,7 @@ api_key = ""
 | `embedding_model` | `Qwen/Qwen3-Embedding-4B` | Model ID sent to the embedding API |
 | `base_url` | `https://api.siliconflow.cn/v1/` | OpenAI-compatible API root URL |
 | `api_key` | Empty | API key for the embedding service |
+| `timeout` | `60` | Request timeout in seconds |
 
 `uv run bioflow-ai auto-init` collects the embedding model, base URL, and API key during the Model Configuration stage. Both Milvus and the embedding API must be reachable before importing system presets so vector indexes can be built.
 
