@@ -1,0 +1,171 @@
+---
+title: Analyze Data with AI Agents
+description: A step-by-step guide to creating a project, pointing AI to your local data, approving an analysis plan, running workflows, troubleshooting failures, and building downstream visualizations
+icon: Sparkles
+---
+
+Once BioFlow AI is up and running and you have signed in to the Web UI, you do not have to wire every node or look up CLI flags by hand. BioFlow AI's built-in assistants guide you through the entire analysis lifecycle—from organizing raw files to generating publication-ready downstream figures.
+
+The whole workflow takes seven straightforward steps:
+
+1. **Create a project and open AI Chat**: Set up a project workspace and expand the chat sidebar.
+2. **Describe your analysis and data path**: Tell the AI what you want to analyze and where the data lives on disk, then review and approve the plan.
+3. **Let AI build the workflows**: Click the quick-action button to generate and import the workflows automatically.
+4. **Run workflows in order**: Switch to the **Workflows** tab and launch each workflow following the AI's instructions.
+5. **Diagnose and repair failures in one click**: Open a failed run instance, start a fresh conversation, and use the **Diagnose this run** and **Repair current workflow** shortcuts.
+6. **Ask questions about results or specific nodes**: Ask directly inside a run instance, or right-click any node and send it to chat.
+7. **Build downstream statistics and figures**: Return to the project level to ask for downstream analysis, then explore tables, refine plots, and export deliverables.
+
+## Before You Start: Prepare Your Data
+
+Make sure two things are ready before you start chatting:
+
+- **Services are running and you are signed in**: If you have not installed and initialized BioFlow AI yet, follow the <DynamicLink href="/[lang]/docs/introduction/quick-start">Quick Start</DynamicLink> guide first.
+- **Your data is on the same machine as the agent**: Keep the raw sequencing files, reference files, or sample metadata tables on the **same machine** where the BioFlow AI backend services are running (with read permissions for the service process), and note the **absolute path** to your data folder (for example, `/data/rnaseq_study`).
+
+You do not need to upload large raw files through your browser. Simply share the absolute path in chat—the AI inspects the directory read-only and registers your samples automatically.
+
+<Callout type="tip">
+  If you have a reference paper (PDF) or target figure style (PNG, JPEG, WebP, TIFF, or SVG), you can drag it into the chat box or click the `+` button at the bottom left to attach it to your message (up to 4 attachments per message, 20 MiB max per file).
+</Callout>
+
+## Step 1 — Create a Project and Open AI Chat
+
+Everything in BioFlow AI—samples, workflows, run histories, and AI conversations—is organized inside a **Project**.
+
+1. Go to **Projects** from the main sidebar and click **New Project**.
+2. Enter a project name and optional description or tags, click **Create**, and open the project page.
+
+Across the top of the project page, five tabs cover different stages of your work:
+
+| Tab | What it is for |
+| --- | --- |
+| **Samples** | View and edit registered biological samples and their raw data files |
+| **Global Files** | Manage project-wide shared resources such as reference genomes, annotations, or metadata tables |
+| **Workflows** | Manage imported workflow templates, launch runs, and track run instance progress |
+| **Downstream Analysis** | Build and open interactive Python statistical analysis and plotting workflows |
+| **Agent Documents** | View generated workflow plans, sample summaries, diagnosis reports, and update logs |
+
+3. Click the **AI Chat** icon (speech bubble) in the top-right corner to open the **AI Chat** sidebar on the right.
+   - Click `+` at the top of the sidebar anytime to start a **New Conversation**;
+   - Use the history icon next to it to switch between past sessions in **Chat History**;
+   - Drag the left border of the sidebar to resize it.
+
+{/* TODO: Screenshot placeholder — Figure 1: Project detail page with the right-hand AI Chat sidebar open (suggested path: /agent-guide/project-chat-en.png) */}
+
+## Step 2 — Describe Your Goal & Data Path, Then Approve the Plan
+
+In the project's **AI Chat** sidebar, describe **what analysis you want to run** in plain language and provide the **absolute path to your data directory**. You do not need to pick a specific assistant manually—the AI routes your request automatically.
+
+For example, you can start with something like:
+
+> "I have paired-end RNA-seq data for 3 control samples and 3 treated samples and want to run a differential expression analysis using human GRCh38. Both the raw FASTQ files and the sample metadata sheet are in `/data/rnaseq_study`. Please register the samples and draft an analysis plan."
+
+The **Project Planner** will then:
+
+1. **Scan the directory and register data**: It inspects the directory read-only, groups paired files into samples under **Samples**, and registers shared files or metadata tables under **Global Files**.
+2. **Ask quick follow-up questions if needed**: If anything is ambiguous (such as contrast groups, species, or preferred tools), a question card appears so you can pick an option or enter a custom answer.
+3. **Present the plan for review**: Once ready, a **Workflow plan review** card appears with the analysis goals, proposed workflows (sample-level and/or project-level), recommended execution order, and downstream objectives.
+
+From there, you have two choices:
+
+- **Request revisions**: Type what you would like to change in the feedback box at the bottom of the card (for example, *"Use Salmon for quantification"* or *"Skip step 3"*) and click **Send feedback**. The AI revises the plan and asks for approval again.
+- **Approve the plan**: When everything looks good, click **Approve**.
+
+<Callout type="tip">
+  Approved plans and sample summaries are saved under the **Agent Documents** tab. When no agent is running, you can edit the **Workflow plan** directly in the UI (edits apply to workflows generated in future runs). If you think of an extra requirement while an agent is already mid-run, you can also type a text instruction into the chat box to queue it for the next step.
+</Callout>
+
+{/* TODO: Screenshot placeholder — Figure 2: "Workflow plan review" card with Send feedback and Approve buttons (suggested path: /agent-guide/plan-approval-en.png) */}
+
+## Step 3 — Ask AI to Build the Workflows
+
+Once the plan is approved, a **Build workflow** shortcut button appears automatically above the chat input box.
+
+Click **Build workflow** (or simply tell the AI *"Go ahead and build the workflows"*). The **Workflow Builder** reads your confirmed sample summary and plan, and then:
+
+- Searches the tool library for matching containerized tools (and creates or adapts tool nodes if needed);
+- Connects nodes, processors, subgraphs, or ForEach loops according to the platform's connection rules;
+- Validates and imports the finished workflow(s) into your project.
+
+When finished, workflow cards appear in chat with an **Open in workflow editor** link if you want to inspect or tweak the canvas, along with a summary of **which workflows were created and the order to run them in**.
+
+## Step 4 — Switch to the "Workflows" Tab and Run in Order
+
+After the workflows are built, you trigger execution manually from the project's **Workflows** tab:
+
+1. Switch to the **Workflows** tab on your project page to see the imported workflow templates (each is labeled **Sample-level Analysis** or **Project-level Analysis**).
+2. **Run each workflow in the order recommended by the AI**:
+   - **Project-level Analysis** (such as building a shared index or aggregating across samples): Click **Run** → **Start Run** to execute once for the whole project.
+   - **Sample-level Analysis** (runs once per sample): Click **Run**, select the samples you want to analyze (or click **Select All**), and click **Start Run** to create an independent run instance for each sample.
+
+<Callout type="info">
+  When workflows depend on earlier ones (for example, a sample-level pipeline must finish before a project-level aggregation workflow can collect its outputs), wait until all runs of the upstream workflow succeed before starting the next workflow.
+</Callout>
+
+3. Expand any workflow card to watch sample or project run progress. Click a run row (or **View Details**) to open the **run detail page**, where you can inspect node status on the canvas, read live logs in the bottom terminal, and preview output tables, plots, PDFs, alignments, VCFs, or 3D structures directly from the **Output Files** panel on the left.
+
+{/* TODO: Screenshot placeholder — Figure 3: Project "Workflows" tab showing Run buttons and expanded run instances (suggested path: /agent-guide/workflow-run-en.png) */}
+
+## Step 5 — If a Run Fails: Diagnose and Repair from the Run Page
+
+Real-world datasets sometimes hit formatting quirks or parameter issues on the first run. If a run fails, follow this five-step loop to fix it cleanly:
+
+1. **Open the failed run instance**: In the **Workflows** tab, click the failed run to open its **run detail page**.
+2. **Start a New Conversation (recommended)**: Open the **AI Chat** sidebar on the right and click `+` (**New Conversation**).
+   - Starting a fresh chat keeps the context focused on this run's error logs instead of carrying over long planning/building history, improving accuracy and saving context space.
+3. **Click "Diagnose this run"**: Above the empty chat box, click the **Diagnose this run** shortcut. The **Workflow Assistant** inspects the failed node, execution logs, and output files, explains the root cause, proposes a fix, and saves a diagnosis report.
+4. **Click "Repair current workflow"**: After diagnosis completes, the shortcut switches to **Repair current workflow**. Click it (or send specific adjustment instructions) to let the **Workflow Fixer** update the workflow template for you.
+5. **Return and rerun**: Once the repair finishes, navigate back to the project's **Workflows** tab using the top breadcrumb and click **Rerun** on the workflow or failed sample.
+
+<Callout type="tip">
+  Run diagnosis and workflow repair must be started from inside a specific **run detail page**—asking about a run failure from the outer project page will prompt you to open the run instance first. All diagnosis reports and workflow update logs are archived under the project's **Agent Documents** tab.
+</Callout>
+
+{/* TODO: Screenshot placeholder — Figure 4: Run detail page with a new chat showing the "Diagnose this run" / "Repair current workflow" shortcut buttons (suggested path: /agent-guide/diagnose-fix-en.png) */}
+
+## Step 6 — Ask Questions About Results or Specific Nodes
+
+Whether a workflow has finished or is still running, you can ask the AI about its results anytime from inside the **run detail page**:
+
+- **Ask directly**: Type your question in the **AI Chat** sidebar—for example, *"Summarize the QC metrics for this run—do any samples look unusual?"* or *"Which step took the longest?"* The **Workflow Assistant** reads the run overview, logs, and outputs to answer.
+- **Send a specific node to chat**: **Right-click** any node on the run canvas and choose **Add to Chat**. The node appears as an attachment chip above the input box so you can ask targeted questions about that node's outputs, logs, or parameters (or request a targeted fix).
+
+{/* TODO: Screenshot placeholder — Figure 5: Right-clicking a node on the run canvas ("Add to Chat") and asking a question with the node attached (suggested path: /agent-guide/node-to-chat-en.png) */}
+
+## Step 7 — Run Downstream Statistical Analysis and Visualization
+
+Once your upstream workflows have completed and produced marked outputs, you can ask the AI to combine tables, run statistical tests, and generate publication-ready plots:
+
+1. **Return to the project home page**: Leave the run detail page and go back to the **outer project page** (inside a run detail page, the chat sidebar stays scoped to inspecting or fixing that single upstream run).
+2. **Open a project-level chat**: Open the **AI Chat** sidebar—you can **return to your original planning conversation** or click `+` to start a **New Conversation** (the AI automatically reads your project plan, sample summary, and all materialized upstream outputs).
+   - Shortcut: You can also switch to the **Downstream Analysis** tab and click **Build with AI** to open the sidebar right away.
+3. **Describe your downstream analysis goals**: Tell the AI to start downstream analysis and specify your statistical comparisons and chart requirements—for example:
+   > "Upstream runs are done. Please build a downstream analysis: merge the expression matrices across samples, run differential expression between Treated and Control, and generate a volcano plot plus a clustered heatmap of the top 30 DEGs."
+4. **Let AI build and verify**: The **Downstream Builder** creates a dedicated Python / Polars workspace, writes the data transformation and plotting nodes, and runs them end-to-end to verify that every table and figure renders properly.
+5. **Explore, refine, and export**: Click **Open downstream canvas** in chat (or open the workflow from the **Downstream Analysis** tab). In the downstream editor, you can:
+   - Inspect interactive data tables (with server-side paging, sorting, and filtering) and zoom or download PNG / SVG figures;
+   - Keep chatting in the right-hand sidebar to refine thresholds, labels, colors, or add new plots;
+   - Open **Outputs** to browse all deliverables, or click **Export Project** to download a standalone, reproducible local `uv` Python project ZIP.
+
+{/* TODO: Screenshot placeholder — Figure 6: Project "Downstream Analysis" list or downstream canvas with table/plot preview (suggested path: /agent-guide/downstream-en.png) */}
+
+## Quick Reference: Which Page Should You Chat From?
+
+The **AI Chat** sidebar adapts to whichever page you have open:
+
+| Current Page | Best Used For | Recommended Habit |
+| --- | --- | --- |
+| **Project Detail Page** (outer) | Scanning data paths, registering samples, approving plans, building upstream workflows, and **starting downstream analysis** | Continue your main thread, or start a new chat when beginning downstream analysis |
+| **Run Detail Page** | Explaining run results, **asking about right-clicked nodes**, **diagnosing failures**, and **repairing workflow templates** | Click `+` (**New Conversation**) before clicking **Diagnose this run** |
+| **Downstream Canvas Page** | Refining statistical logic, adjusting plot styles, or adding new downstream nodes for the open workflow | Chat directly in the right sidebar to iterate on the active downstream workflow |
+
+In most cases, plain natural language automatically routes to the right assistant. If you ever want to invoke a specific assistant explicitly, type `/` (or click **Assistants** at the bottom left of the input box) to choose `/project-planner`, `/workflow-builder`, `/workflow-assistant`, `/workflow-fixer`, or `/downstream-builder`.
+
+## Next Steps
+
+<Cards>
+  <Card title="Workflow Connections" href="/docs/introduction/workflow-connections" description="Learn port rules, processor wiring, and validation checks if you want to edit workflows by hand" />
+  <Card title="Subgraphs and ForEach" href="/docs/introduction/subgraphs-and-foreach" description="Package reusable steps into subgraphs and batch-process dynamic output directories" />
+  <Card title="What is BioFlow AI" href="/docs/introduction/what-is-bioflow-ai" description="Explore BioFlow AI's architecture, containerized execution, and model roles" />
+</Cards>
