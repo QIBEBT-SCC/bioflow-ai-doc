@@ -1,0 +1,119 @@
+---
+title: Subgraphs and ForEach
+description: Save reusable workflow steps as subgraphs and turn on ForEach batch mode directly on any subgraph node
+icon: Layers
+---
+
+As workflows grow—or when you want to reuse a proven sequence such as QC + alignment—**Subgraphs** let you collapse a group of nodes into one clean card. And when an upstream folder produces many files of the same kind (for example, dozens of `.fasta` bins) that all need the same pipeline, you do not need an extra collection node: simply switch on **ForEach batch mode** right on the subgraph card.
+
+## What is a subgraph?
+
+A subgraph is a **self-contained workflow with its own public inputs and outputs**. On the parent canvas it appears as a blue card showing only the handles you expose, hiding internal steps and intermediate edges.
+
+Subgraphs help in three ways:
+
+- **Keep large workflows readable**: fold a multi-step stage into one card.
+- **Reuse across workflows**: save a tested module to the subgraph library, search it by meaning, and drop it into any workflow.
+- **Run ForEach batches directly**: turn on ForEach batch mode on a subgraph card to run that single-file pipeline once per matching file in an upstream folder.
+
+## Creating and reusing subgraphs
+
+### Select nodes to fold and save in place
+
+If you already wired a segment on the canvas:
+
+1. Select the nodes you want to package.
+2. Right-click and choose **Save as subgraph**.
+3. Enter a name and description and confirm. The editor saves the module to your library **and folds the selected nodes in place into a subgraph card**, automatically creating public inputs and outputs for edges crossing the selection boundary so parent wiring stays intact.
+
+![Select nodes and choose Save as subgraph from the context menu](/subgraph/save_subgraph_en.png)
+
+### Insert from the library & independent snapshots
+
+In any workflow editor, open the **Subgraphs** section of the node menu to search saved subgraphs by meaning and insert them onto the canvas.
+
+<Callout type="info">
+  **Independent snapshots**: inserting a subgraph from the library copies an independent snapshot into your workflow. Editing or deleting the source subgraph in Subgraph Management later will **not** affect workflows that already inserted it.
+</Callout>
+
+### Editing inside a subgraph
+
+- Click **Open subgraph** on the card to step inside its child canvas.
+- Click **Back to parent** in the top-left corner (or use the top navigation) to return to the parent workflow.
+- Subgraphs can be nested up to **32 levels** deep.
+
+## Configuring public interfaces
+
+Inside a subgraph, you work with two dedicated interface controls:
+
+- **Boundary cards on the canvas**: **Subgraph inputs** on the left and **Subgraph outputs** on the right. They are boundary connectors rather than executable tasks.
+- **Inputs & outputs sidebar**: add or remove public handles, check connection status dots, edit variable names inline, expand a row to write descriptions (used by teammates and AI agents), drag rows to reorder handles, or collapse the sidebar when you need more canvas space.
+
+![Subgraph interface editor with boundary cards and the Inputs & outputs sidebar](/subgraph/subgraph_edit_en.png)
+
+Keep these interface rules in mind:
+
+1. **Public inputs can fan out**: each public input must connect to at least one real internal input port. It can feed multiple internal nodes, but cannot bind to the same target twice.
+2. **Public outputs map one-to-one**: each public output connects from one real internal output port.
+3. **Do not double-supply internal tools**: an edge from **Subgraph inputs** counts toward a node's incoming edge limit, so an internal tool port cannot receive both a subgraph input and another internal edge.
+4. **Route CODE inputs through Bind Parameter**: never wire **Subgraph inputs** directly to an internal Bash, Python, or R CODE node—connect to an internal **Bind Parameter** node first, then to `input_files` or `input_values`.
+5. **Presentation nodes stay internal**: **Note** cannot carry any interface binding, and **Image Preview** cannot connect to **Subgraph outputs**.
+6. **Match execution scope**: subgraphs must share their parent workflow's execution scope (sample-level vs. project-level).
+7. **Keep interfaces synced after edits**: if you delete an internal node referenced by an interface, remove or rebind that handle. If you delete a public input currently selected as a ForEach per-item port, the editor automatically switches to the first remaining input (or disables batch mode if none remain).
+
+## Enabling ForEach batch mode on a subgraph
+
+First, choose the right batch mechanism for your case:
+
+- Running the whole pipeline across registered project samples → use a **sample-level workflow** and select the samples at run time.
+- Aggregating saved outputs across samples → use a **project-level workflow with Sample Mark Collection**.
+- Processing an unknown number of files dynamically produced **within a single run** (such as `.fasta` bins from metagenomic binning) → enable **ForEach batch mode** directly on a subgraph node.
+
+### How to configure and wire it
+
+Whenever a subgraph has at least 1 public input, its card displays the **ForEach batch mode** toggle:
+
+1. **Turn on ForEach batch mode** using the toggle on the subgraph card.
+2. **Choose the Per-item folder input** from the dropdown (selected automatically when there is only 1 input) and connect the upstream folder to that port.
+3. **Enter the File glob pattern** (for example `*.fasta` or `*/*_1_filtered.fq.gz`). It must be a nonempty relative glob inside the folder (no leading `/`, `..`, or `\`). Runs fail if zero files match at runtime.
+4. **Connect shared inputs as usual**: all remaining public inputs automatically act as shared inputs and reuse the same reference genome, database, or config file across every item.
+5. **Keep all public outputs**: every declared public output stays exposed on the subgraph card as its own batch directory—connect whichever output handles your downstream steps need (click the info icon `ⓘ` on the card to inspect each port's per-item, shared, or batch role).
+
+For example, in this project-level workflow, **Sample Mark Collection** feeds the per-item input `read1` (`*/*_1_filtered.fq.gz`), fixed resources such as `bowtie2-build` connect to shared inputs, and the two batch output handles (`genome_coverage` and `bowtie2_summary`) connect to separate **Project Mark** nodes:
+
+![Subgraph card with ForEach batch mode enabled and per-handle batch outputs wired downstream](/subgraph/subgraph_foreach_en.png)
+
+### Batch output directory layout
+
+With ForEach enabled, **each public output port** emits its own read-only batch folder using the same layout as Sample Mark Collection:
+
+- **Exported file**: `<output_dir>/<item_name>/<filename>`
+- **Exported directory**: `<output_dir>/<item_name>/<relative_dir_contents>`
+
+`<item_name>` is derived deterministically from each matched input file name (stripping extensions and compound compression suffixes such as `.fasta.gz`, and disambiguating collisions with parent directory names or numeric suffixes).
+
+### Connecting downstream consumers
+
+- **Folder-scanning tools (e.g., MultiQC)**: connect a batch output handle directly to the tool's input directory.
+- **Multi-file CLI tools**: connect the output handle to a folder input and expand item files in the command template (for example `{input_dir}/*/*.gff`).
+- **CODE aggregation (e.g., merging TSV or abundance tables)**: route the output handle through **Bind Parameter** into Python, Bash, or R `input_files` and iterate over the `<item_name>` subdirectories.
+- **Pairing multiple outputs per item**: if a downstream script needs two outputs per item (such as `gff` and `faa`), route both handles through **Bind Parameter** to the same CODE node and match items by their identical `<item_name>` subdirectory names.
+
+In the **Run Monitor**, a ForEach subgraph card displays the active file glob pattern, a progress bar, and live item counts (succeeded, running, waiting, failed). Click **View details** to inspect each matched item's run status:
+
+![ForEach subgraph progress bar, item counts, and View details button in the Run Monitor](/subgraph/subgraph_node_en.png)
+
+### Limits to keep in mind
+
+- **At least 1 public output**: a ForEach subgraph must declare at least 1 public output handle.
+- **Unique output folder names**: public output names must map to distinct normalized folder names so batch outputs do not collide.
+- **Forbidden inside ForEach**: a ForEach subgraph (and anything nested inside it) **cannot** contain:
+  - Nested **ForEach batch mode** (nested ForEach is not supported)
+  - **Sample Mark** or **Project Mark**—connect Mark nodes outside the subgraph to the batch output handles instead
+  - **Docker pass-through tools** (shared workspaces cannot run inside ForEach)
+
+## Further reading
+
+<Cards>
+  <Card title="Workflow Connections and Validation" href="/en/docs/introduction/workflow-connections" description="Review all port limits, Docker pass-through rules, and validation troubleshooting" />
+</Cards>

@@ -31,7 +31,7 @@ Exact port names come from each tool's definition; always follow the ports displ
 - **Use existing ports.** If you delete a node or a tool/subgraph changes its ports, old edges pointing to removed ports become invalid.
 
 <Callout type="tip">
-  Ordinary outputs can be left **unconnected** or **branched to multiple downstream inputs**. The only exceptions are ForEach's `collection` output (which feeds a single subgraph) and a Docker pass-through shared workspace (which stays linear).
+  Most outputs can be left **unconnected** or **branched to multiple downstream inputs** (including per-handle batch output folders from ForEach subgraphs). The only exception is a Docker pass-through shared workspace, which must stay linear.
 </Callout>
 
 ## How many connections can an input port take?
@@ -41,11 +41,10 @@ Limits apply to **each individual input port**, not the node as a whole:
 | Node type | Rule per input port | Multiple edges on canvas? |
 | --- | --- | --- |
 | **Analysis Tool** | **Exactly 1** per declared input port (tools with no inputs need none) | No (single) |
-| **Ordinary Subgraph** | **Exactly 1** per public input port | No (single) |
+| **Subgraph (ordinary / ForEach)** | **Exactly 1** per public input port | No (single) |
 | **Copy to Folder / Collect Mount Directories / Downstream Summary** | **At least 1**; can collect from several upstream nodes | **Yes** |
 | **Bash / Python / R CODE** | **0 or more** on both `input_files` and `input_values`; every incoming edge must come from **Bind Parameter** | **Yes** (from Bind Parameter only) |
 | **Other processors** (Select File, Rename, Compress, etc.) | **1** connection per port for typical use | No (single) |
-| **ForEach Files** | **Exactly 1** connection to `folder_path` | No (single) |
 | **NCBI Genome** | Connect **at least 1** of `species_name` and `ncbi_tax_id` (both allowed) | No (single) |
 | **Image Preview** | **0 or 1** connection to `image_path` | No (single) |
 | **Note** | No data connections | — |
@@ -70,7 +69,6 @@ When upstream and downstream ports do not match directly (for example, extractin
 | **Compress / Decompress** | `input_path` → `compressed_path` / `output_path` | Create an archive/compressed file, or auto-detect and extract |
 | **Bind Parameter** | `file` → `file_with_param` | Attach a CLI parameter flag to a file for a CODE node |
 | **Sample Mark / Project Mark** | `file` → none | Register an output for reuse in later workflows |
-| **ForEach Files** | `folder_path` → `collection` | Match files with a glob pattern and feed them into a subgraph |
 
 Watch out for these parameter formatting rules:
 
@@ -92,13 +90,15 @@ CODE nodes expose two input ports—**files/directories (`input_files`)** and **
 
 ### 3. Subgraph and ForEach connection limits
 
-When using **Subgraphs** or **ForEach Files**, validation enforces the following connection boundaries:
+When using **Subgraphs** (including **ForEach batch mode** on a subgraph), validation enforces these rules:
 
 - **Scope must match**: a subgraph must share its parent workflow's execution scope (sample-level and project-level cannot be mixed), up to 32 levels of nesting.
 - **Connect only through public interfaces**: parent workflows cannot bypass the interface to wire internal nodes directly, and an internal tool port cannot be supplied by both a subgraph input and an internal edge at once.
-- **Restricted interface bindings**: **Note** cannot carry any public input or output binding, **Image Preview** cannot be a public output, **CODE** nodes cannot receive a public subgraph input directly, and a **ForEach Files** `collection` cannot be exposed as a subgraph output.
-- **ForEach connects one-to-one to a subgraph**: `collection` cannot feed a Tool, CODE, or processor directly, nor branch to multiple targets. A subgraph accepts at most one `collection`, and once connected, the parent can only read from `results_folder` (Batch results directory).
-- **Forbidden nodes inside ForEach**: a batch subgraph (and anything nested inside it) cannot contain another **ForEach Files**, **Sample/Project Mark**, or a **Docker pass-through tool**.
+- **Restricted interface bindings**: **Note** cannot carry any public input or output binding, **Image Preview** cannot be a public output, and **CODE** nodes cannot receive a public subgraph input directly.
+- **ForEach batch configuration**: when **ForEach batch mode** is enabled, the selected per-item input must be an exposed public input on the subgraph, `pattern` must be a nonempty relative glob inside the directory (no leading `/`, `..`, or `\`), the subgraph must declare at least 1 public output, and output names must map to distinct folder names.
+- **Forbidden inside ForEach**: a ForEach subgraph (and anything nested inside it) cannot enable nested **ForEach**, nor contain **Sample/Project Mark** or **Docker pass-through tools**.
+
+For a full walkthrough on saving and reusing subgraphs, configuring interfaces, and running batch jobs with ForEach mode, see <DynamicLink href="/[lang]/docs/introduction/subgraphs-and-foreach">Subgraphs and ForEach</DynamicLink>.
 
 ### 4. Docker pass-through tools (shared workspaces)
 
@@ -110,7 +110,7 @@ Because multiple steps touch the same directory, the editor validates these conn
   - Pass-through inputs mounted outside `/data/output` (such as sidecar/in-place handles) are exempt and may connect from multiple upstream tools concurrently.
 - **Copy original inputs first**: to protect raw project/sample files from in-place modification, initial project/sample resources and external files **cannot connect directly to a pass-through input**. Copy them into the workflow first (e.g., via **Copy to Folder** + **Select File in Folder**).
   - **Direct connections are allowed** from upstream workflow nodes (tools, CODE, processors, Inline Text File) and from **dynamic Marks** (`sample:` / `proj:` produced by earlier workflows).
-- **No ForEach or mount-list mixing**: pass-through tools cannot run inside ForEach subgraphs, and a shared workspace cannot be sent into ForEach or **Collect Mount Directories** (exporting results through Mark nodes is allowed).
+- **No ForEach or mount-list mixing**: pass-through tools cannot run inside ForEach subgraphs, and a shared workspace cannot be sent into a ForEach subgraph or **Collect Mount Directories** (exporting results through Mark nodes is allowed).
 
 ### 5. Sample-level vs. project-level workflows and Marks
 
@@ -152,7 +152,7 @@ Validation reports all detected issues together with the affected node, edge, or
 
 - **Missing input or too many connections**: check for unconnected required ports on tools, processors, or subgraphs. If you are feeding multiple files into a tool directory, gather them with **Copy to Folder** first. Inside a subgraph, make sure a tool port is not supplied by both a subgraph input and an internal edge.
 - **CODE node rejects a connection**: route every `input_files` and `input_values` source through a **Bind Parameter** node with unique parameter names; connect files/directories to `input_files` and text values (String Value / Read File Content) to `input_values`.
-- **ForEach error**: verify that `collection` connects to one input of one subgraph, the subgraph declares at least one output, downstream nodes connect from `results_folder`, and no Mark, nested ForEach, or pass-through tool sits inside the batch subgraph.
+- **ForEach error**: verify that the chosen per-item input port exists, `pattern` is a valid nonempty relative glob, the subgraph declares at least one output with non-colliding names, and no Mark, nested ForEach, or pass-through tool sits inside the batch subgraph.
 - **Docker pass-through error**: copy initial project/sample files into the workflow before connecting them to a pass-through input, and keep shared `/data/output` workspace chains strictly linear (no merging or branching).
 - **Virtual mount folder error**: connect Collect Mount Directories' `mount_dir_list` directly to a Tool directory input.
 - **Scope or Mark conflict**: make sure Sample/Project Marks and `sample:` references match the workflow scope; if a Mark name is taken, choose another name or check for conflicts with initial resources or another workflow.
@@ -173,7 +173,7 @@ Validation reports all detected issues together with the affected node, edge, or
     | `passthrough.foreach` | Docker pass-through tool placed inside a ForEach subgraph | Move the pass-through tool outside ForEach or use a standard tool |
     | `passthrough.configuration` | Invalid pass-through mount config on the tool itself (duplicate mount names, path outside `/data/`, etc.) | Fix the tool's file-mount configuration in Tool Management |
     | `interface.port` / `subgraph.interface` | Broken interface target or missing interface definition | Repair public input/output bindings on the subgraph |
-    | `collection.*` / `foreach.*` | Invalid collection target, count, batch output, or forbidden internal node | Reconfigure the ForEach structure as described above |
+    | `foreach.*` | Invalid ForEach input port, missing outputs, colliding output folder names, or nested ForEach / Mark inside | Fix ForEach settings and output names on the subgraph, and remove restricted nodes |
     | `node.context` / `subgraph.scope` / `mark.storage` | Scope mismatch, duplicate Mark name, or conflict with initial resource / another workflow | Adjust scope, node type, or Mark name |
     | `edge.presentation` / `note.anchor` / `interface.presentation` | Invalid presentation connection or missing Note anchor | Remove data outputs from presentation nodes; fix the anchor or interface |
     | `graph.parse` | Missing/invalid parameter or malformed imported JSON | Fix the field reported in the diagnostic |
@@ -185,7 +185,7 @@ Validation reports all detected issues together with the affected node, edge, or
     When importing or generating workflow JSON externally:
 
     - Node IDs must be nonempty and unique within a graph (different nested subgraphs may reuse local IDs).
-    - Do not manually create internal `foreach` nodes or fixed-path run nodes (`resource_frozen_path`); use the “ForEach Files → ordinary subgraph” structure instead.
+    - Do not manually create internal `foreach` nodes or fixed-path run nodes (`resource_frozen_path`); configure `data.foreach` (`input_port_id` and `pattern`) on a `subgraph` node instead.
     - Edges reference actual node IDs (not display names) with the following handle format:
 
     | Field | Example |
